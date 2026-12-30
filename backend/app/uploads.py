@@ -57,6 +57,24 @@ async def save_product_image(file: UploadFile, settings: Settings) -> str:
     target_path = settings.upload_path / safe_name
     target_path.write_bytes(data)
 
+    # Also persist in database (survives Render ephemeral container restarts/deploys)
+    mime_map = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+    try:
+        from app.database import SessionLocal
+        from app.models import StoredFile
+
+        with SessionLocal() as db:
+            db.merge(
+                StoredFile(
+                    filename=safe_name,
+                    content_type=mime_map.get(detected_ext, "image/jpeg"),
+                    data=data,
+                )
+            )
+            db.commit()
+    except Exception:
+        pass
+
     return f"/uploads/{safe_name}"
 
 
@@ -70,3 +88,14 @@ def remove_uploaded_image(image_url: str | None, settings: Settings) -> None:
             target.unlink()
         except OSError:
             pass
+    try:
+        from app.database import SessionLocal
+        from app.models import StoredFile
+
+        with SessionLocal() as db:
+            row = db.get(StoredFile, name)
+            if row is not None:
+                db.delete(row)
+                db.commit()
+    except Exception:
+        pass

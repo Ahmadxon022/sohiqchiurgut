@@ -106,6 +106,14 @@ class AppSetting(Base):
     value: Mapped[str] = mapped_column(String(500), default="", nullable=False)
 
 
+class StoredFile(Base):
+    __tablename__ = "stored_files"
+
+    filename: Mapped[str] = mapped_column(String(120), primary_key=True)
+    content_type: Mapped[str] = mapped_column(String(80), default="image/jpeg", nullable=False)
+    data: Mapped[bytes] = mapped_column(nullable=False)
+
+
 class ProductVariant(Base):
     __tablename__ = "product_variants"
 

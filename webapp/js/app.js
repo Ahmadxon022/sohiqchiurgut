@@ -350,7 +350,8 @@
         return `
           <article class="product-card" data-product-id="${p.id}">
             <div class="product-img-wrap" data-open-prod="${p.id}">
-              <img src="${imgSrc}" alt="${escapeHtml(p.name)}" loading="lazy" />
+              <img src="${imgSrc}" alt="${escapeHtml(p.name)}" loading="lazy"
+                onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'" />
               <button type="button" class="fav-btn" data-fav-prod="${p.id}" aria-label="Sevimli">${isFav ? "❤️" : "🤍"}</button>
               ${countBadge}
             </div>
@@ -786,15 +787,19 @@
       empty.classList.add("hidden");
       list.innerHTML = state.adminProducts
         .map(
-          (p) => `
+          (p) => {
+            const imgs = (p.images && p.images.length) ? p.images : (p.image_url ? [p.image_url] : []);
+            const src = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
+            return `
           <div class="admin-product-item ${p.is_active ? "" : "inactive"}">
             <div style="display:flex;gap:10px;align-items:center;flex:1;">
-              <img src="${p.image_url ? escapeHtml(p.image_url) : PLACEHOLDER_SVG}" alt=""
-                style="width:52px;height:52px;object-fit:cover;border-radius:10px;flex-shrink:0;" />
+              <img src="${src}" alt="${escapeHtml(p.name)}" data-open-admin-prod="${p.id}"
+                onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"
+                style="width:56px;height:56px;object-fit:cover;border-radius:10px;flex-shrink:0;cursor:zoom-in;" />
               <div>
-                <strong>${escapeHtml(p.name)}</strong>
+                <strong data-open-admin-prod="${p.id}" style="cursor:pointer;">${escapeHtml(p.name)}</strong>
                 <div class="cart-item-meta">
-                  ${escapeHtml(p.category)} · ${p.is_active ? "Faol" : "Nofaol"}<br/>
+                  ${escapeHtml(p.category)} · ${p.is_active ? "Faol" : "Nofaol"}${imgs.length > 1 ? ` · 🖼 ${imgs.length}` : ""}<br/>
                   ${(p.variants || []).map((v) => `${escapeHtml(v.size)}: ${formatUZS(v.price)}`).join(" | ")}
                 </div>
               </div>
@@ -804,7 +809,8 @@
               <button type="button" class="btn btn-danger btn-sm" data-delete-prod="${p.id}">O‘chirish</button>
             </div>
           </div>
-        `
+        `;
+          }
         )
         .join("");
     } catch (err) {
@@ -1237,8 +1243,9 @@
       }
     }
 
-    function openProductModal(productId) {
-      const p = state.products.find((x) => x.id === productId);
+    function openProductModal(productId, isAdminView = false) {
+      const sourceList = isAdminView ? state.adminProducts : state.products;
+      const p = sourceList.find((x) => x.id === productId);
       if (!p) return;
       pdProduct = p;
       pdImages = (p.images && p.images.length) ? p.images : (p.image_url ? [p.image_url] : [PLACEHOLDER_SVG]);
@@ -1247,6 +1254,12 @@
       document.getElementById("pd-title").textContent = p.name;
       document.getElementById("pd-desc").textContent = p.description || "";
       renderPdSlide();
+
+      const addBtn = document.getElementById("pd-add-btn");
+      if (addBtn) {
+        if (isAdminView) addBtn.classList.add("hidden");
+        else addBtn.classList.remove("hidden");
+      }
 
       const variants = (p.variants || []).filter((v) => v.is_available);
       const selId = state.selectedVariantByProduct[p.id] || (variants[0] && variants[0].id);
@@ -1270,7 +1283,14 @@
     document.getElementById("catalog-grid").addEventListener("click", (e) => {
       const openEl = e.target.closest("[data-open-prod]");
       if (openEl) {
-        openProductModal(Number(openEl.dataset.openProd));
+        openProductModal(Number(openEl.dataset.openProd), false);
+      }
+    });
+
+    document.getElementById("admin-products-list").addEventListener("click", (e) => {
+      const openEl = e.target.closest("[data-open-admin-prod]");
+      if (openEl) {
+        openProductModal(Number(openEl.dataset.openAdminProd), true);
       }
     });
 

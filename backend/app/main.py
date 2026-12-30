@@ -131,8 +131,30 @@ def create_app() -> FastAPI:
             "dev_auth_bypass": settings.dev_auth_bypass,
         }
 
-    # Serve uploaded product images
-    app.mount("/uploads", StaticFiles(directory=str(settings.upload_path)), name="uploads")
+    # Serve uploaded images from disk or persistent PostgreSQL fallback
+    @app.get("/uploads/{filename}")
+    def serve_uploaded_file(filename: str):
+        from pathlib import Path
+        from fastapi import HTTPException
+        from fastapi.responses import Response
+        from app.models import StoredFile
+
+        safe_name = Path(filename).name
+        disk_path = settings.upload_path / safe_name
+        if disk_path.exists() and disk_path.is_file():
+            return FileResponse(
+                str(disk_path),
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+        with SessionLocal() as db:
+            row = db.get(StoredFile, safe_name)
+            if row is not None:
+                return Response(
+                    content=row.data,
+                    media_type=row.content_type or "image/jpeg",
+                    headers={"Cache-Control": "public, max-age=86400"},
+                )
+        raise HTTPException(status_code=404, detail="Rasm topilmadi.")
 
     # Serve Mini App static assets
     webapp_path = settings.webapp_path
