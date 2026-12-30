@@ -1,0 +1,1 @@
+"""Sohiqchiurgut FastAPI backend package."""

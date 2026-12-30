@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sohiqchiurgut — Sochiqlar Mini App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">S</div>
+        <div>
+          <h1 class="brand-title">Sohiqchiurgut</h1>
+          <p class="brand-subtitle" id="header-subtitle">Sifatli o‘zbek paxta sochiqlari</p>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span class="role-pill hidden" id="admin-mode-pill">Admin</span>
+        <button type="button" id="open-admin-login-btn" class="btn btn-ghost btn-sm" title="Admin kirish" aria-label="Admin kirish">🔐</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <div id="auth-error" class="alert alert-warning hidden"></div>
+
+    <main class="content">
+      <!-- ==================== CUSTOMER VIEWS ==================== -->
+      <!-- 1. PRODUCTS / CATALOG -->
+      <section id="view-catalog" class="view active">
+        <div class="search-bar">
+          <input type="search" id="search-input" placeholder="Mahsulot nomi bo‘yicha qidirish..." autocomplete="off" />
+        </div>
+        <div class="filter-row">
+          <div id="category-chips" class="chips"></div>
+        </div>
+        <div class="filter-row compact">
+          <label for="size-filter" class="filter-label">Razmer:</label>
+          <select id="size-filter" class="select-compact">
+            <option value="all">Barchasi</option>
+          </select>
+        </div>
+        <div id="catalog-grid" class="product-grid"></div>
+        <div id="catalog-empty" class="empty-state hidden">
+          <p>Hech qanday mahsulot topilmadi.</p>
+        </div>
+      </section>
+
+      <!-- 2. CART -->
+      <section id="view-cart" class="view">
+        <h2 class="section-title">Savatcha</h2>
+        <div id="cart-items" class="cart-list"></div>
+        <div id="cart-empty" class="empty-state hidden">
+          <p>Savatchangiz hozircha bo‘sh.</p>
+          <button type="button" class="btn btn-primary" data-go-tab="catalog">Mahsulotlarga o‘tish</button>
+        </div>
+        <div id="cart-summary" class="summary-card hidden">
+          <div class="summary-row">
+            <span>Mahsulotlar soni:</span>
+            <strong id="cart-total-qty">0 dona</strong>
+          </div>
+          <div class="summary-row total">
+            <span>Jami summa:</span>
+            <strong id="cart-total-price">0 so‘m</strong>
+          </div>
+          <button type="button" id="open-checkout-btn" class="btn btn-primary btn-block">
+            Buyurtmani rasmiylashtirish
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. MY ORDERS -->
+      <section id="view-orders" class="view">
+        <div class="section-header-row">
+          <h2 class="section-title">Buyurtmalarim</h2>
+          <button type="button" id="refresh-orders-btn" class="btn btn-ghost btn-sm">Yangilash</button>
+        </div>
+        <div id="my-orders-list" class="orders-list"></div>
+        <div id="my-orders-empty" class="empty-state hidden">
+          <p>Sizda hali buyurtmalar mavjud emas.</p>
+        </div>
+      </section>
+
+      <!-- 4. CUSTOMER PROFILE -->
+      <section id="view-profile" class="view">
+        <h2 class="section-title">Profil</h2>
+        <form id="profile-form" class="card form-card">
+          <div id="profile-meta" class="cart-item-meta" style="margin-bottom:4px;"></div>
+          <label class="field">
+            <span>Ism-familiya *</span>
+            <input type="text" id="prof-name" required minlength="2" maxlength="160" placeholder="Ismingiz" />
+          </label>
+          <label class="field">
+            <span>Telefon raqam *</span>
+            <input type="tel" id="prof-phone" required minlength="7" maxlength="40" placeholder="+998 90 123 45 67" />
+          </label>
+          <button type="submit" class="btn btn-primary btn-block">Profilni saqlash</button>
+        </form>
+      </section>
+
+      <!-- ==================== ADMIN VIEWS (ONLY FOR ADMINS) ==================== -->
+      <!-- A1. ADMIN ORDERS -->
+      <section id="view-adm-orders" class="view">
+        <div class="section-header-row">
+          <h2 class="section-title">Buyurtmalar</h2>
+          <button type="button" id="admin-refresh-orders" class="btn btn-ghost btn-sm">Yangilash</button>
+        </div>
+        <div class="filter-row compact">
+          <label for="admin-order-filter" class="filter-label">Holat:</label>
+          <select id="admin-order-filter" class="select-compact">
+            <option value="all">Barchasi</option>
+            <option value="pending">Kutilmoqda</option>
+            <option value="accepted">Qabul qilingan</option>
+            <option value="completed">Yakunlangan</option>
+            <option value="rejected">Rad etilgan</option>
+          </select>
+        </div>
+        <div id="admin-orders-list" class="orders-list"></div>
+        <div id="admin-orders-empty" class="empty-state hidden">
+          <p>Buyurtmalar topilmadi.</p>
+        </div>
+      </section>
+
+      <!-- A2. ADMIN PRODUCTS (view / edit / toggle / delete) -->
+      <section id="view-adm-products" class="view">
+        <div class="section-header-row">
+          <h2 class="section-title">Mahsulotlar</h2>
+          <button type="button" id="admin-refresh-products" class="btn btn-ghost btn-sm">Yangilash</button>
+        </div>
+        <div id="admin-products-list" class="admin-products-list"></div>
+        <div id="admin-products-empty" class="empty-state hidden">
+          <p>Hozircha mahsulotlar yo‘q.</p>
+        </div>
+      </section>
+
+      <!-- A3. ADMIN ADD / EDIT PRODUCT -->
+      <section id="view-adm-add" class="view">
+        <form id="admin-product-form" class="card form-card">
+          <h2 id="product-form-title" class="section-title" style="margin-bottom:4px;">Yangi mahsulot qo‘shish</h2>
+          <input type="hidden" id="prod-edit-id" value="" />
+
+          <label class="field">
+            <span>Nomi *</span>
+            <input type="text" id="prod-name" required maxlength="180" placeholder="Masalan: Hammom sochiq — Soft" />
+          </label>
+          <label class="field">
+            <span>Kategoriya</span>
+            <input type="text" id="prod-category" maxlength="80" placeholder="Hammom sochiqlar" value="Sochiqlar" />
+          </label>
+          <label class="field">
+            <span>Tavsif</span>
+            <textarea id="prod-desc" rows="2" maxlength="2000" placeholder="Material, zichlik va afzalliklari..."></textarea>
+          </label>
+          <label class="field">
+            <span>Rasmlar (maksimal 5 ta, jpg/png/webp, har biri 5MB gacha)</span>
+            <input type="file" id="prod-image" multiple accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
+          </label>
+          <div class="field">
+            <div class="variants-header">
+              <span>Razmerlar va narxlar (so‘m) *</span>
+              <button type="button" id="add-variant-btn" class="btn btn-ghost btn-sm">+ Razmer</button>
+            </div>
+            <div id="variants-container" class="variants-list"></div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" id="prod-submit-btn" class="btn btn-primary btn-block">Saqlash</button>
+            <button type="button" id="prod-cancel-edit" class="btn btn-ghost hidden">Bekor</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- A4. ADMIN CUSTOMERS, STATS & CARD SETTINGS -->
+      <section id="view-adm-customers" class="view">
+        <div class="section-header-row">
+          <h2 class="section-title">Mijozlar va Profil</h2>
+          <button type="button" id="admin-refresh-customers" class="btn btn-ghost btn-sm">Yangilash</button>
+        </div>
+
+        <form id="admin-card-form" class="card form-card" style="margin-bottom:14px;">
+          <h3>💳 To‘lov kartasi sozlamalari</h3>
+          <label class="field">
+            <span>Karta raqami *</span>
+            <input type="text" id="adm-card-number" required minlength="8" maxlength="40" placeholder="8600 0000 0000 0000" />
+          </label>
+          <label class="field">
+            <span>Karta egasi</span>
+            <input type="text" id="adm-card-holder" maxlength="120" placeholder="Sohiqchiurgut" />
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">Karta ma’lumotlarini saqlash</button>
+        </form>
+
+        <div id="admin-stats-grid" class="stats-grid" style="margin-bottom:14px;"></div>
+        <h3 class="subsection-title">Ro‘yxatdan o‘tganlar</h3>
+        <div id="admin-customers-list" class="orders-list"></div>
+        <div id="admin-customers-empty" class="empty-state hidden">
+          <p>Hozircha mijozlar yo‘q.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- CUSTOMER BOTTOM NAV -->
+    <nav id="customer-nav" class="bottom-nav" aria-label="Mijoz menyusi">
+      <button type="button" class="nav-item active" data-tab="catalog">
+        <span class="nav-icon">🧺</span>
+        <span>Mahsulotlar</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="cart">
+        <span class="nav-icon">🛒<span id="cart-badge" class="badge hidden">0</span></span>
+        <span>Savatcha</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="orders">
+        <span class="nav-icon">📦</span>
+        <span>Buyurtmalar</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="profile">
+        <span class="nav-icon">👤</span>
+        <span>Profil</span>
+      </button>
+    </nav>
+
+    <!-- ADMIN BOTTOM NAV (shown ONLY for admins) -->
+    <nav id="admin-nav" class="bottom-nav hidden" aria-label="Admin menyusi">
+      <button type="button" class="nav-item active" data-tab="adm-orders">
+        <span class="nav-icon">📦</span>
+        <span>Buyurtmalar</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="adm-products">
+        <span class="nav-icon">🧺</span>
+        <span>Mahsulotlar</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="adm-add">
+        <span class="nav-icon">➕</span>
+        <span>Qo‘shish</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="adm-customers">
+        <span class="nav-icon">👥</span>
+        <span>Mijozlar</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ONBOARDING / REGISTRATION MODAL -->
+  <div id="register-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="reg-title">
+    <div class="modal-content">
+      <h2 id="reg-title">Xush kelibsiz! 👋</h2>
+      <p class="muted">Buyurtma berish uchun ism-familiya va telefon raqamingizni kiriting.</p>
+      <form id="register-form" class="form-card">
+        <label class="field">
+          <span>Ism-familiya *</span>
+          <input type="text" id="reg-name" required minlength="2" maxlength="160" placeholder="Ismingiz" />
+        </label>
+        <label class="field">
+          <span>Telefon raqam *</span>
+          <input type="tel" id="reg-phone" required minlength="7" maxlength="40" placeholder="+998 90 123 45 67" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Ro‘yxatdan o‘tish</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- CHECKOUT MODAL (MANDATORY ADDRESS + NAQD / KARTA + RECEIPT) -->
+  <div id="checkout-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="checkout-title">Buyurtma berish</h2>
+        <button type="button" id="close-checkout-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+
+      <form id="checkout-form" class="form-card">
+        <label class="field">
+          <span>Ism-familiya *</span>
+          <input type="text" id="co-name" required minlength="2" maxlength="160" />
+        </label>
+        <label class="field">
+          <span>Telefon raqam *</span>
+          <input type="tel" id="co-phone" required minlength="7" maxlength="40" />
+        </label>
+        <label class="field">
+          <span>Yetkazib berish manzili *</span>
+          <input type="text" id="co-address" required minlength="3" maxlength="300" placeholder="Masalan: Urgut sh., Navoiy ko‘chasi, 12-uy" />
+        </label>
+        <div class="field">
+          <button type="button" id="get-location-btn" class="btn btn-ghost btn-sm btn-block">
+            📍 Lokatsiyamni belgilash (GPS)
+          </button>
+          <span id="location-status" class="cart-item-meta hidden"></span>
+        </div>
+        <label class="field">
+          <span>Izoh</span>
+          <input type="text" id="co-note" maxlength="500" placeholder="Ixtiyoriy izoh..." />
+        </label>
+
+        <div class="field">
+          <span>To‘lov turi *</span>
+          <div class="payment-methods" style="grid-template-columns: repeat(2, 1fr);">
+            <label class="pay-option">
+              <input type="radio" name="payment_method" value="naqd" checked />
+              <span>💵 Naqd</span>
+            </label>
+            <label class="pay-option">
+              <input type="radio" name="payment_method" value="karta" />
+              <span>💳 Karta</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Card details & receipt upload (shown when Karta selected) -->
+        <div id="card-payment-box" class="card hidden" style="background:var(--accent-soft);border-color:var(--primary);">
+          <div style="font-size:12px;color:var(--muted);">Ushbu kartaga o‘tkazing:</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;">
+            <strong id="card-number-display" style="font-size:16px;letter-spacing:0.6px;">8600 0000 0000 0000</strong>
+            <button type="button" id="copy-card-btn" class="btn btn-primary btn-sm">Nusxa</button>
+          </div>
+          <div id="card-holder-display" style="font-size:12px;font-weight:600;margin-bottom:8px;">Sohiqchiurgut</div>
+          <label class="field">
+            <span>Chek rasmini yuklang (skrinshot) *</span>
+            <input type="file" id="co-receipt" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
+          </label>
+        </div>
+
+        <div class="summary-row total modal-total">
+          <span>To‘lov summasi:</span>
+          <strong id="co-total-price">0 so‘m</strong>
+        </div>
+
+        <button type="submit" id="co-submit-btn" class="btn btn-primary btn-block">
+          Buyurtmani yuborish
+        </button>
+      </form>
+
+      <div id="checkout-success" class="success-box hidden">
+        <div class="success-icon">✅</div>
+        <h3>Buyurtma qabul qilindi!</h3>
+        <p id="checkout-success-text"></p>
+        <button type="button" id="co-done-btn" class="btn btn-primary btn-block">Buyurtmalarimni ko‘rish</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMIN PASSWORD LOGIN MODAL -->
+  <div id="admin-login-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-login-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="admin-login-title">🔐 Admin Panelga kirish</h2>
+        <button type="button" id="close-admin-login-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+      <p class="muted">Admin Panelni ochish uchun parolni kiriting.</p>
+      <form id="admin-login-form" class="form-card">
+        <label class="field">
+          <span>Admin paroli *</span>
+          <input type="password" id="admin-password-input" required placeholder="Parol..." autocomplete="off" />
+        </label>
+        <button type="submit" id="admin-login-submit" class="btn btn-primary btn-block">Kirish</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- PRODUCT DETAIL CAROUSEL & ZOOM MODAL -->
+  <div id="product-detail-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pd-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="pd-title" style="font-size:16px;">Mahsulot</h2>
+        <button type="button" id="close-pd-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+      <div class="carousel-wrap" id="pd-carousel">
+        <img id="pd-img" src="" alt="" />
+        <button type="button" class="carousel-btn prev hidden" id="pd-prev" aria-label="Oldingi">‹</button>
+        <button type="button" class="carousel-btn next hidden" id="pd-next" aria-label="Keyingi">›</button>
+        <div class="carousel-dots hidden" id="pd-dots"></div>
+      </div>
+      <p class="cart-item-meta" style="text-align:center;margin:0 0 8px;">Rasmni kattalashtirish uchun ustiga bosing</p>
+      <div id="pd-desc" class="muted" style="margin-bottom:8px;"></div>
+      <div id="pd-sizes" class="size-pills" style="margin-bottom:10px;"></div>
+      <div class="summary-row total" style="margin-bottom:10px;">
+        <span>Narxi:</span>
+        <strong id="pd-price">0 so‘m</strong>
+      </div>
+      <button type="button" id="pd-add-btn" class="btn btn-primary btn-block">Savatchaga qo‘shish</button>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>

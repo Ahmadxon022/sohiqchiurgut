@@ -1,0 +1,501 @@
+import hmac
+import json
+from typing import List, Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.auth import create_signed_token, get_optional_user, require_admin
+from app.config import Settings, get_settings
+from app.database import get_db
+from app.models import Order, OrderStatus, Product, ProductVariant, User, UserRole
+from app.schemas import AdminCustomerOut, AdminStatsOut, OrderOut, OrderStatusUpdateIn, ProductOut
+from app.uploads import remove_uploaded_image, save_product_image
+from bot.notifications import notify_customer_order_status
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+VALID_ORDER_STATUSES = {s.value for s in OrderStatus}
+
+
+class AdminLoginIn(BaseModel):
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+@router.post("/login")
+def admin_login(
+    payload: AdminLoginIn,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    expected = (settings.admin_password or "").strip()
+    if not expected:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Serverda ADMIN_PASSWORD sozlanmagan.",
+        )
+    if not hmac.compare_digest(payload.password.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin paroli noto‘g‘ri.",
+        )
+    uid = None
+    if current_user is not None:
+        current_user.role = UserRole.ADMIN.value
+        db.add(current_user)
+        db.commit()
+        db.refresh(current_user)
+        uid = current_user.id
+
+    admin_token = create_signed_token({"role": UserRole.ADMIN.value, "uid": uid}, settings)
+    return {
+        "ok": True,
+        "is_admin": True,
+        "role": UserRole.ADMIN.value,
+        "admin_token": admin_token,
+        "message": "Admin Panel muvaffaqiyatli ochildi!",
+    }
+
+
+def _parse_variants(variants_json: str) -> List[dict]:
+    try:
+        raw = json.loads(variants_json)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Razmerlar JSON formati noto'g'ri.",
+        ) from exc
+
+    if not isinstance(raw, list) or not raw:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Kamida bitta razmer va narx kiritilishi kerak.",
+        )
+
+    parsed: List[dict] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        size = str(entry.get("size", "")).strip()
+        try:
+            price = int(entry.get("price", 0))
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Razmer narxi butun son bo'lishi kerak.",
+            )
+        if not size or price <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Har bir razmer nomi va 0 dan katta narxga ega bo'lishi kerak.",
+            )
+        parsed.append(
+            {
+                "size": size[:60],
+                "price": price,
+                "is_available": bool(entry.get("is_available", True)),
+            }
+        )
+
+    if not parsed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Kamida bitta to'g'ri razmer kiriting.",
+        )
+    return parsed
+
+
+@router.get("/stats", response_model=AdminStatsOut)
+def get_admin_stats(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminStatsOut:
+    from datetime import datetime, timezone
+
+    total_customers = db.scalar(select(func.count(User.id))) or 0
+    registered_customers = (
+        db.scalar(select(func.count(User.id)).where(User.is_registered.is_(True))) or 0
+    )
+    total_products = db.scalar(select(func.count(Product.id))) or 0
+    active_products = (
+        db.scalar(select(func.count(Product.id)).where(Product.is_active.is_(True))) or 0
+    )
+    total_orders = db.scalar(select(func.count(Order.id))) or 0
+    pending_orders = (
+        db.scalar(
+            select(func.count(Order.id)).where(
+                Order.status.in_([OrderStatus.PENDING_REVIEW.value, OrderStatus.PAID_DEMO.value])
+            )
+        )
+        or 0
+    )
+    accepted_orders = (
+        db.scalar(select(func.count(Order.id)).where(Order.status == OrderStatus.ACCEPTED.value)) or 0
+    )
+    completed_orders = (
+        db.scalar(select(func.count(Order.id)).where(Order.status == OrderStatus.COMPLETED.value))
+        or 0
+    )
+    rejected_orders = (
+        db.scalar(select(func.count(Order.id)).where(Order.status == OrderStatus.REJECTED.value)) or 0
+    )
+
+    valid_orders = list(
+        db.scalars(select(Order).where(Order.status != OrderStatus.REJECTED.value)).all()
+    )
+    now_local = datetime.now(timezone.utc)
+    today_date = now_local.date()
+
+    demo_revenue = 0
+    card_revenue = 0
+    cash_revenue = 0
+    today_orders = 0
+    today_revenue = 0
+    today_card_revenue = 0
+    today_cash_revenue = 0
+
+    for o in valid_orders:
+        amt = int(o.total_amount or 0)
+        is_card = (o.payment_method or "").lower() in {"karta", "demo_card"}
+        demo_revenue += amt
+        if is_card:
+            card_revenue += amt
+        else:
+            cash_revenue += amt
+
+        o_dt = o.created_at
+        if o_dt and o_dt.date() == today_date:
+            today_orders += 1
+            today_revenue += amt
+            if is_card:
+                today_card_revenue += amt
+            else:
+                today_cash_revenue += amt
+
+    return AdminStatsOut(
+        total_customers=total_customers,
+        registered_customers=registered_customers,
+        total_products=total_products,
+        active_products=active_products,
+        total_orders=total_orders,
+        pending_orders=pending_orders,
+        accepted_orders=accepted_orders,
+        completed_orders=completed_orders,
+        rejected_orders=rejected_orders,
+        demo_revenue=demo_revenue,
+        card_revenue=card_revenue,
+        cash_revenue=cash_revenue,
+        today_orders=today_orders,
+        today_revenue=today_revenue,
+        today_card_revenue=today_card_revenue,
+        today_cash_revenue=today_cash_revenue,
+    )
+
+
+@router.get("/settings")
+def admin_get_settings(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    from app.models import AppSetting
+
+    card_row = db.get(AppSetting, "admin_card_number")
+    holder_row = db.get(AppSetting, "admin_card_holder")
+    return {
+        "card_number": (card_row.value if card_row and card_row.value else settings.admin_card_number) or "8600 0000 0000 0000",
+        "card_holder": (holder_row.value if holder_row and holder_row.value else settings.admin_card_holder) or "Sohiqchiurgut",
+    }
+
+
+@router.put("/settings")
+def admin_update_settings(
+    payload: dict,
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.models import AppSetting
+
+    card_number = str(payload.get("card_number", "")).strip()
+    card_holder = str(payload.get("card_holder", "")).strip() or "Sohiqchiurgut"
+    if len(card_number) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Karta raqami noto‘g‘ri (kamida 8 belgi).",
+        )
+
+    for k, v in (("admin_card_number", card_number[:40]), ("admin_card_holder", card_holder[:120])):
+        row = db.get(AppSetting, k)
+        if row is None:
+            db.add(AppSetting(key=k, value=v))
+        else:
+            row.value = v
+    db.commit()
+    return {"ok": True, "card_number": card_number[:40], "card_holder": card_holder[:120]}
+
+
+@router.get("/products", response_model=List[ProductOut])
+def admin_list_products(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> List[Product]:
+    stmt = (
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .order_by(Product.created_at.desc())
+    )
+    return list(db.scalars(stmt).unique().all())
+
+
+@router.post("/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
+async def admin_create_product(
+    name: str = Form(..., min_length=2, max_length=180),
+    description: str = Form(default="", max_length=2000),
+    category: str = Form(default="Sochiqlar", max_length=80),
+    variants: str = Form(...),
+    is_active: bool = Form(default=True),
+    image: Optional[UploadFile] = File(default=None),
+    images: List[UploadFile] = File(default=[]),
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Product:
+    from app.models import ProductImage
+
+    parsed_variants = _parse_variants(variants)
+    all_files = [f for f in images if f and f.filename]
+    if image is not None and image.filename and not all_files:
+        all_files = [image]
+    if len(all_files) > 5:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bitta mahsulot uchun maksimal 5 ta rasm yuklash mumkin.",
+        )
+
+    saved_urls: List[str] = []
+    for f in all_files[:5]:
+        saved_urls.append(await save_product_image(f, settings))
+
+    product = Product(
+        name=name.strip(),
+        description=description.strip(),
+        category=category.strip() or "Sochiqlar",
+        image_url=saved_urls[0] if saved_urls else None,
+        is_active=is_active,
+        variants=[ProductVariant(**v) for v in parsed_variants],
+        image_rows=[ProductImage(image_url=u, sort_order=i) for i, u in enumerate(saved_urls)],
+    )
+    db.add(product)
+    db.commit()
+    db.refresh(product)
+    return db.scalar(
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .where(Product.id == product.id)
+    )
+
+
+@router.put("/products/{product_id}", response_model=ProductOut)
+async def admin_update_product(
+    product_id: int,
+    name: Optional[str] = Form(default=None, max_length=180),
+    description: Optional[str] = Form(default=None, max_length=2000),
+    category: Optional[str] = Form(default=None, max_length=80),
+    variants: Optional[str] = Form(default=None),
+    is_active: Optional[bool] = Form(default=None),
+    image: Optional[UploadFile] = File(default=None),
+    images: List[UploadFile] = File(default=[]),
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Product:
+    from app.models import ProductImage
+
+    product = db.scalar(
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .where(Product.id == product_id)
+    )
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mahsulot topilmadi.")
+
+    if name is not None and name.strip():
+        product.name = name.strip()
+    if description is not None:
+        product.description = description.strip()
+    if category is not None and category.strip():
+        product.category = category.strip()
+    if is_active is not None:
+        product.is_active = is_active
+
+    all_files = [f for f in images if f and f.filename]
+    if image is not None and image.filename and not all_files:
+        all_files = [image]
+    if len(all_files) > 5:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bitta mahsulot uchun maksimal 5 ta rasm yuklash mumkin.",
+        )
+
+    if all_files:
+        old_urls = [r.image_url for r in product.image_rows]
+        if product.image_url and product.image_url not in old_urls:
+            old_urls.append(product.image_url)
+        product.image_rows.clear()
+        saved_urls: List[str] = []
+        for idx, f in enumerate(all_files[:5]):
+            url = await save_product_image(f, settings)
+            saved_urls.append(url)
+            product.image_rows.append(ProductImage(image_url=url, sort_order=idx))
+        product.image_url = saved_urls[0] if saved_urls else None
+        for old in old_urls:
+            remove_uploaded_image(old, settings)
+
+    if variants is not None:
+        parsed_variants = _parse_variants(variants)
+        product.variants.clear()
+        for v in parsed_variants:
+            product.variants.append(ProductVariant(**v))
+
+    db.commit()
+    db.refresh(product)
+    return db.scalar(
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .where(Product.id == product.id)
+    )
+
+
+@router.patch("/products/{product_id}/toggle", response_model=ProductOut)
+def admin_toggle_product(
+    product_id: int,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Product:
+    product = db.scalar(
+        select(Product).options(selectinload(Product.variants)).where(Product.id == product_id)
+    )
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mahsulot topilmadi.")
+
+    product.is_active = not product.is_active
+    db.commit()
+    db.refresh(product)
+    return product
+
+
+@router.delete("/products/{product_id}")
+def admin_delete_product(
+    product_id: int,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    product = db.scalar(select(Product).where(Product.id == product_id))
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mahsulot topilmadi.")
+    old_url = product.image_url
+    db.delete(product)
+    db.commit()
+    remove_uploaded_image(old_url, settings)
+    return {"ok": True, "deleted_id": product_id}
+
+
+@router.get("/customers", response_model=List[AdminCustomerOut])
+def admin_list_customers(
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> List[AdminCustomerOut]:
+    users = list(db.scalars(select(User).order_by(User.created_at.desc())).all())
+    stats_rows = db.execute(
+        select(
+            Order.user_id,
+            func.count(Order.id),
+            func.coalesce(func.sum(Order.total_amount), 0),
+        )
+        .where(Order.status != OrderStatus.REJECTED.value)
+        .group_by(Order.user_id)
+    ).all()
+    order_stats = {row[0]: (int(row[1]), int(row[2])) for row in stats_rows}
+
+    result: List[AdminCustomerOut] = []
+    for u in users:
+        cnt, spent = order_stats.get(u.id, (0, 0))
+        result.append(
+            AdminCustomerOut(
+                id=u.id,
+                telegram_id=u.telegram_id,
+                username=u.username,
+                full_name=u.full_name,
+                phone=u.phone,
+                role=u.role,
+                is_registered=u.is_registered,
+                orders_count=cnt,
+                total_spent=spent,
+                created_at=u.created_at,
+            )
+        )
+    return result
+
+
+@router.get("/orders", response_model=List[OrderOut])
+def admin_list_orders(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> List[Order]:
+    stmt = (
+        select(Order)
+        .options(selectinload(Order.items))
+        .order_by(Order.created_at.desc())
+    )
+    if status_filter and status_filter != "all":
+        if status_filter == "pending":
+            stmt = stmt.where(
+                Order.status.in_([OrderStatus.PENDING_REVIEW.value, OrderStatus.PAID_DEMO.value])
+            )
+        elif status_filter in VALID_ORDER_STATUSES:
+            stmt = stmt.where(Order.status == status_filter)
+    return list(db.scalars(stmt).unique().all())
+
+
+@router.patch("/orders/{order_id}/status", response_model=OrderOut)
+def admin_update_order_status(
+    order_id: int,
+    payload: OrderStatusUpdateIn,
+    background_tasks: BackgroundTasks,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Order:
+    new_status = payload.status.strip().lower()
+    if new_status not in VALID_ORDER_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Noto'g'ri buyurtma statusi.",
+        )
+
+    order = db.scalar(
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.user))
+        .where(Order.id == order_id)
+    )
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Buyurtma topilmadi.")
+
+    order.status = new_status
+    db.commit()
+    db.refresh(order)
+
+    if order.user and order.user.telegram_id:
+        background_tasks.add_task(
+            notify_customer_order_status,
+            order.user.telegram_id,
+            order.id,
+            new_status,
+            order.total_amount,
+        )
+
+    return order

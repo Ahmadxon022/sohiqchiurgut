@@ -1,0 +1,57 @@
+from collections.abc import Generator
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from app.config import get_settings
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+settings = get_settings()
+
+connect_args = {}
+if settings.database_url.startswith("sqlite"):
+    connect_args = {"check_same_thread": False}
+
+engine = create_engine(
+    settings.database_url,
+    connect_args=connect_args,
+    pool_pre_ping=True,
+    future=True,
+)
+
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False,
+    expire_on_commit=False,
+    class_=Session,
+)
+
+
+def get_db() -> Generator[Session, None, None]:
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def init_db() -> None:
+    from sqlalchemy import inspect, text
+    from app import models  # noqa: F401
+
+    Base.metadata.create_all(bind=engine)
+    inspector = inspect(engine)
+    if "orders" in inspector.get_table_names():
+        cols = {c["name"] for c in inspector.get_columns("orders")}
+        with engine.begin() as conn:
+            if "receipt_url" not in cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN receipt_url VARCHAR(400)"))
+            if "latitude" not in cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN latitude FLOAT"))
+            if "longitude" not in cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN longitude FLOAT"))
