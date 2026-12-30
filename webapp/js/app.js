@@ -191,33 +191,26 @@
   // ---------- Auth ----------
   async function initAuth() {
     const errEl = document.getElementById("auth-error");
-    // If saved admin token exists, verify it immediately
-    if (state.adminToken) {
-      try {
-        await apiFetch("/api/admin/stats");
-        applyAdminMode();
-        return true;
-      } catch {
-        state.adminToken = "";
-        localStorage.removeItem("sohiqchiurgut_admin_token");
-      }
-    }
-
+    errEl.classList.add("hidden");
     try {
       state.user = await apiFetch("/api/auth/me");
-      errEl.classList.add("hidden");
-      if (state.user.is_admin) {
+      if (state.user && state.user.is_admin) {
         applyAdminMode();
         return true;
       }
-      if (!state.user.is_registered) {
+      // Strictly not admin -> clear any stale cached admin token
+      state.adminToken = "";
+      localStorage.removeItem("sohiqchiurgut_admin_token");
+
+      if (state.user && !state.user.is_registered) {
         document.getElementById("reg-name").value = state.user.full_name || "";
         document.getElementById("reg-phone").value = state.user.phone || "";
         document.getElementById("register-modal").classList.remove("hidden");
       }
       return false;
     } catch {
-      errEl.classList.add("hidden");
+      state.adminToken = "";
+      localStorage.removeItem("sohiqchiurgut_admin_token");
       return false;
     }
   }
@@ -264,7 +257,9 @@
   async function loadCatalog() {
     const params = new URLSearchParams();
     if (state.search) params.set("search", state.search);
-    if (state.selectedCategory !== "all") params.set("category", state.selectedCategory);
+    if (state.selectedCategory !== "all" && state.selectedCategory !== "__favs__") {
+      params.set("category", state.selectedCategory);
+    }
     if (state.selectedSize !== "all") params.set("size", state.selectedSize);
     try {
       const qs = params.toString();

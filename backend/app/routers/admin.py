@@ -27,6 +27,7 @@ class AdminLoginIn(BaseModel):
 @router.post("/login")
 def admin_login(
     payload: AdminLoginIn,
+    background_tasks: BackgroundTasks,
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -37,27 +38,29 @@ def admin_login(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Serverda ADMIN_PASSWORD sozlanmagan.",
         )
-    if current_user is not None and not is_whitelisted_admin(
+    if current_user is None or not is_whitelisted_admin(
         current_user.telegram_id, current_user.username, settings
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Sizga admin panelga kirish ruxsati berilmagan.",
+            detail="Admin Panel faqat @IRW77, @ir0100, @abdurohman_007, @Ahmadxon022 uchun ochiq.",
         )
     if not hmac.compare_digest(payload.password.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin paroli noto‘g‘ri.",
         )
-    uid = None
-    if current_user is not None:
-        current_user.role = UserRole.ADMIN.value
-        db.add(current_user)
-        db.commit()
-        db.refresh(current_user)
-        uid = current_user.id
+    current_user.role = UserRole.ADMIN.value
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
 
-    admin_token = create_signed_token({"role": UserRole.ADMIN.value, "uid": uid}, settings)
+    if current_user.telegram_id and current_user.telegram_id > 0:
+        from bot.notifications import push_admin_keyboard_to_user
+
+        background_tasks.add_task(push_admin_keyboard_to_user, current_user.telegram_id)
+
+    admin_token = create_signed_token({"role": UserRole.ADMIN.value, "uid": current_user.id}, settings)
     return {
         "ok": True,
         "is_admin": True,

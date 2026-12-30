@@ -221,17 +221,13 @@ def require_admin(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Optional[User]:
-    # 1. Signed admin token (issued only after whitelist + password check)
+    # 1. Signed admin token (MUST belong to one of the 4 whitelisted admins)
     if x_admin_token:
         payload = verify_signed_token(x_admin_token, settings)
-        if payload and payload.get("role") == UserRole.ADMIN.value:
-            uid = payload.get("uid")
-            if uid:
-                u = db.scalar(select(User).where(User.id == int(uid)))
-                if u is not None and is_whitelisted_admin(u.telegram_id, u.username, settings):
-                    return u
-            else:
-                return None
+        if payload and payload.get("role") == UserRole.ADMIN.value and payload.get("uid"):
+            u = db.scalar(select(User).where(User.id == int(payload["uid"])))
+            if u is not None and is_whitelisted_admin(u.telegram_id, u.username, settings):
+                return u
 
     # 2. Telegram initData or session token for strictly whitelisted admin
     user = get_optional_user(x_telegram_init_data, x_session_token, db, settings)
@@ -240,5 +236,5 @@ def require_admin(
 
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="Bu amal faqat ruxsat etilgan adminlar uchun.",
+        detail="Ruxsat yo‘q. Admin Panel faqat @IRW77, @ir0100, @abdurohman_007, @Ahmadxon022 uchun.",
     )

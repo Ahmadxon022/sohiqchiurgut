@@ -144,3 +144,20 @@ async def notify_customer_order_status(
         await bot.send_message(chat_id=customer_telegram_id, text=text)
     except Exception as exc:
         logger.warning("Mijozga (%s) xabar yuborib bo'lmadi: %s", customer_telegram_id, exc)
+
+
+async def push_admin_keyboard_to_user(admin_telegram_id: int) -> None:
+    bot = get_bot()
+    if bot is None:
+        return
+    try:
+        from bot.handlers import build_admin_reply_kb
+
+        settings = get_settings()
+        await bot.send_message(
+            chat_id=admin_telegram_id,
+            text="⚙️ <b>Admin menyusi faollashtirildi!</b>\nQuyidagi tugmalardan foydalaning:",
+            reply_markup=build_admin_reply_kb(settings.webapp_url),
+        )
+    except Exception as exc:
+        logger.warning("Admin tugmalarini (%s) yuborib bo'lmadi: %s", admin_telegram_id, exc)
