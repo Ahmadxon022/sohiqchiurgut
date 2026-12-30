@@ -4,7 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.auth import create_signed_token, get_current_user, get_optional_user
+from app.auth import create_signed_token, get_current_user, get_optional_user, is_whitelisted_admin
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import User, UserRole
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _to_user_out(user: User, settings: Settings) -> UserOut:
-    is_admin = user.telegram_id in settings.admin_ids or user.role == UserRole.ADMIN.value
+    is_admin = is_whitelisted_admin(user.telegram_id, user.username, settings)
     return UserOut(
         id=user.id,
         telegram_id=user.telegram_id,

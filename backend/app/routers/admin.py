@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.auth import create_signed_token, get_optional_user, require_admin
+from app.auth import create_signed_token, get_optional_user, is_whitelisted_admin, require_admin
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import Order, OrderStatus, Product, ProductVariant, User, UserRole
@@ -36,6 +36,13 @@ def admin_login(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Serverda ADMIN_PASSWORD sozlanmagan.",
+        )
+    if current_user is not None and not is_whitelisted_admin(
+        current_user.telegram_id, current_user.username, settings
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sizga admin panelga kirish ruxsati berilmagan.",
         )
     if not hmac.compare_digest(payload.password.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(

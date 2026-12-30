@@ -18,10 +18,15 @@ class Settings(BaseSettings):
     bot_token: str = Field(default="", alias="BOT_TOKEN")
     bot_username: str = Field(default="Sochiqchiurgutbot", alias="BOT_USERNAME")
     admin_ids_raw: str = Field(default="", alias="ADMIN_IDS")
+    allowed_admin_usernames_raw: str = Field(
+        default="irw77,ir0100,abdurohman_007,ahmadxon022",
+        alias="ALLOWED_ADMIN_USERNAMES",
+    )
     admin_password: str = Field(default="", alias="ADMIN_PASSWORD")
     admin_card_number: str = Field(default="", alias="ADMIN_CARD_NUMBER")
-    admin_card_holder: str = Field(default="", alias="ADMIN_CARD_HOLDER")
+    admin_card_holder: str = Field(default="Sochiqchi Urgut", alias="ADMIN_CARD_HOLDER")
     webapp_url: str = Field(default="http://localhost:8000", alias="WEBAPP_URL")
+    keep_alive: bool = Field(default=True, alias="KEEP_ALIVE")
 
     database_url: str = Field(
         default=f"sqlite:///{(BASE_DIR / 'sohiqchiurgut.db').as_posix()}",
@@ -57,6 +62,15 @@ class Settings(BaseSettings):
             except ValueError:
                 continue
         return ids
+
+    @property
+    def allowed_admin_usernames(self) -> Set[str]:
+        names: Set[str] = set()
+        for raw in self.allowed_admin_usernames_raw.split(","):
+            cleaned = raw.strip().lstrip("@").lower()
+            if cleaned:
+                names.add(cleaned)
+        return names
 
     @property
     def upload_path(self) -> Path:

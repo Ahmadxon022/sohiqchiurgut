@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Sohiqchiurgut — Sochiqlar Mini App</title>
+  <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
@@ -11,9 +11,9 @@
   <div id="app">
     <header class="app-header">
       <div class="brand">
-        <div class="brand-logo" aria-hidden="true">S</div>
+        <div class="brand-logo" aria-hidden="true">SU</div>
         <div>
-          <h1 class="brand-title">Sohiqchiurgut</h1>
+          <h1 class="brand-title">Sochiqchi Urgut</h1>
           <p class="brand-subtitle" id="header-subtitle">Sifatli o‘zbek paxta sochiqlari</p>
         </div>
       </div>
@@ -50,7 +50,10 @@
 
       <!-- 2. CART -->
       <section id="view-cart" class="view">
-        <h2 class="section-title">Savatcha</h2>
+        <div class="section-header-row">
+          <h2 class="section-title" style="margin:0;">Savatcha</h2>
+          <button type="button" id="clear-cart-btn" class="btn btn-danger btn-sm hidden">Tozalash</button>
+        </div>
         <div id="cart-items" class="cart-list"></div>
         <div id="cart-empty" class="empty-state hidden">
           <p>Savatchangiz hozircha bo‘sh.</p>
@@ -106,6 +109,9 @@
         <div class="section-header-row">
           <h2 class="section-title">Buyurtmalar</h2>
           <button type="button" id="admin-refresh-orders" class="btn btn-ghost btn-sm">Yangilash</button>
+        </div>
+        <div class="search-bar" style="margin-bottom:8px;">
+          <input type="search" id="admin-order-search" placeholder="Ism, telefon yoki #ID bo‘yicha qidirish..." autocomplete="off" />
         </div>
         <div class="filter-row compact">
           <label for="admin-order-filter" class="filter-label">Holat:</label>
@@ -186,13 +192,16 @@
           </label>
           <label class="field">
             <span>Karta egasi</span>
-            <input type="text" id="adm-card-holder" maxlength="120" placeholder="Sohiqchiurgut" />
+            <input type="text" id="adm-card-holder" maxlength="120" placeholder="Sochiqchi Urgut" />
           </label>
           <button type="submit" class="btn btn-primary btn-sm">Karta ma’lumotlarini saqlash</button>
         </form>
 
         <div id="admin-stats-grid" class="stats-grid" style="margin-bottom:14px;"></div>
         <h3 class="subsection-title">Ro‘yxatdan o‘tganlar</h3>
+        <div class="search-bar" style="margin-bottom:8px;">
+          <input type="search" id="admin-customer-search" placeholder="Mijoz ismi, telefoni yoki username..." autocomplete="off" />
+        </div>
         <div id="admin-customers-list" class="orders-list"></div>
         <div id="admin-customers-empty" class="empty-state hidden">
           <p>Hozircha mijozlar yo‘q.</p>
@@ -223,7 +232,7 @@
     <!-- ADMIN BOTTOM NAV (shown ONLY for admins) -->
     <nav id="admin-nav" class="bottom-nav hidden" aria-label="Admin menyusi">
       <button type="button" class="nav-item active" data-tab="adm-orders">
-        <span class="nav-icon">📦</span>
+        <span class="nav-icon">📦<span id="admin-orders-badge" class="badge hidden">0</span></span>
         <span>Buyurtmalar</span>
       </button>
       <button type="button" class="nav-item" data-tab="adm-products">
@@ -377,7 +386,10 @@
         <span>Narxi:</span>
         <strong id="pd-price">0 so‘m</strong>
       </div>
-      <button type="button" id="pd-add-btn" class="btn btn-primary btn-block">Savatchaga qo‘shish</button>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="pd-add-btn" class="btn btn-primary" style="flex:1;">Savatchaga qo‘shish</button>
+        <button type="button" id="pd-share-btn" class="btn btn-ghost" title="Ulashish" aria-label="Ulashish">📤</button>
+      </div>
     </div>
   </div>
 

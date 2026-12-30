@@ -58,6 +58,21 @@ async def _run_polling() -> None:
         logger.exception("Telegram bot polling xatosi: %s", exc)
 
 
+async def _keep_alive_loop(url: str) -> None:
+    import httpx
+
+    ping_url = url.rstrip("/") + "/api/health"
+    logger.info("Keep-alive faol: %s (har 10 daqiqada)", ping_url)
+    await asyncio.sleep(60)
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                await client.get(ping_url)
+        except Exception as exc:
+            logger.debug("Keep-alive ping ogohlantirish: %s", exc)
+        await asyncio.sleep(600)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings = get_settings()
@@ -70,23 +85,28 @@ async def lifespan(_: FastAPI):
     if settings.run_bot and get_bot() is not None:
         bot_task = asyncio.create_task(_run_polling())
 
+    keep_alive_task = None
+    if settings.keep_alive and settings.webapp_url.startswith("https://"):
+        keep_alive_task = asyncio.create_task(_keep_alive_loop(settings.webapp_url))
+
     yield
 
-    if bot_task is not None:
-        bot_task.cancel()
-        try:
-            await bot_task
-        except asyncio.CancelledError:
-            pass
+    for task in (bot_task, keep_alive_task):
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
     await close_bot()
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="Sohiqchiurgut API",
-        description="Telegram Bot & Mini App backend for towel catalog, demo checkout, and admin panel.",
-        version="1.0.0",
+        title="Sochiqchi Urgut API",
+        description="Telegram Bot & Mini App backend for towel catalog, orders, and admin panel.",
+        version="2.0.0",
         lifespan=lifespan,
     )
 

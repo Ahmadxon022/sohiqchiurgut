@@ -19,7 +19,16 @@
     search: "",
     selectedVariantByProduct: {},
     cart: loadCart(),
-    paymentInfo: { card_number: "8600 0000 0000 0000", card_holder: "Sohiqchiurgut" },
+    favIds: (() => {
+      try {
+        return JSON.parse(localStorage.getItem("sochiqchi_favs") || "[]");
+      } catch {
+        return [];
+      }
+    })(),
+    adminOrdersCache: [],
+    adminCustomersCache: [],
+    paymentInfo: { card_number: "8600 0000 0000 0000", card_holder: "Sochiqchi Urgut" },
     location: null,
   };
 
@@ -45,7 +54,7 @@
         <rect x="65" y="70" width="190" height="32" rx="12" fill="#14b8a6" opacity="0.85"/>
         <rect x="75" y="106" width="170" height="28" rx="10" fill="#0f766e" opacity="0.8"/>
         <rect x="85" y="138" width="150" height="26" rx="10" fill="#0d5d57" opacity="0.7"/>
-        <text x="160" y="196" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="700" fill="#0f766e">Sohiqchiurgut</text>
+        <text x="160" y="196" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="700" fill="#0f766e">Sochiqchi Urgut</text>
       </svg>`
     );
 
@@ -233,6 +242,7 @@
       const chipsEl = document.getElementById("category-chips");
       chipsEl.innerHTML = [
         `<button type="button" class="chip ${state.selectedCategory === "all" ? "active" : ""}" data-cat="all">Barchasi</button>`,
+        `<button type="button" class="chip ${state.selectedCategory === "__favs__" ? "active" : ""}" data-cat="__favs__">❤️ Sevimlilar</button>`,
         ...state.categories.map(
           (cat) =>
             `<button type="button" class="chip ${state.selectedCategory === cat ? "active" : ""}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`
@@ -268,14 +278,18 @@
   function renderCatalog() {
     const grid = document.getElementById("catalog-grid");
     const empty = document.getElementById("catalog-empty");
-    if (!state.products.length) {
+    let items = state.products;
+    if (state.selectedCategory === "__favs__") {
+      items = items.filter((p) => state.favIds.includes(p.id));
+    }
+    if (!items.length) {
       grid.innerHTML = "";
       empty.classList.remove("hidden");
       return;
     }
     empty.classList.add("hidden");
 
-    grid.innerHTML = state.products
+    grid.innerHTML = items
       .map((p) => {
         const variants = (p.variants || []).filter((v) => v.is_available);
         if (!variants.length) return "";
@@ -285,11 +299,13 @@
         const imgs = (p.images && p.images.length) ? p.images : (p.image_url ? [p.image_url] : []);
         const imgSrc = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
         const countBadge = imgs.length > 1 ? `<span class="img-count-badge">1/${imgs.length}</span>` : "";
+        const isFav = state.favIds.includes(p.id);
 
         return `
           <article class="product-card" data-product-id="${p.id}">
             <div class="product-img-wrap" data-open-prod="${p.id}">
               <img src="${imgSrc}" alt="${escapeHtml(p.name)}" loading="lazy" />
+              <button type="button" class="fav-btn" data-fav-prod="${p.id}" aria-label="Sevimli">${isFav ? "❤️" : "🤍"}</button>
               ${countBadge}
             </div>
             <div class="product-body">
@@ -360,15 +376,18 @@
     const list = document.getElementById("cart-items");
     const empty = document.getElementById("cart-empty");
     const summary = document.getElementById("cart-summary");
+    const clearBtn = document.getElementById("clear-cart-btn");
 
     if (!state.cart.length) {
       list.innerHTML = "";
       empty.classList.remove("hidden");
       summary.classList.add("hidden");
+      clearBtn?.classList.add("hidden");
       return;
     }
     empty.classList.add("hidden");
     summary.classList.remove("hidden");
+    clearBtn?.classList.remove("hidden");
 
     list.innerHTML = state.cart
       .map(
@@ -567,20 +586,46 @@
     }
   }
 
-  async function loadAdminCustomers() {
+  function updateAdminOrdersBadge(count) {
+    const badge = document.getElementById("admin-orders-badge");
+    if (!badge) return;
+    if (count > 0) {
+      badge.textContent = count;
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+  }
+
+  function renderAdminCustomers() {
     const list = document.getElementById("admin-customers-list");
     const empty = document.getElementById("admin-customers-empty");
-    try {
-      const customers = await apiFetch("/api/admin/customers");
-      if (!customers.length) {
-        list.innerHTML = "";
-        empty.classList.remove("hidden");
-        return;
-      }
-      empty.classList.add("hidden");
-      list.innerHTML = customers
-        .map(
-          (c) => `
+    const q = (document.getElementById("admin-customer-search")?.value || "").trim().toLowerCase();
+    const items = state.adminCustomersCache.filter((c) => {
+      if (!q) return true;
+      return (
+        (c.full_name || "").toLowerCase().includes(q) ||
+        (c.phone || "").toLowerCase().includes(q) ||
+        (c.username || "").toLowerCase().includes(q) ||
+        String(c.telegram_id).includes(q)
+      );
+    });
+    if (!items.length) {
+      list.innerHTML = "";
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+    list.innerHTML = items
+      .map((c) => {
+        const phoneClean = (c.phone || "").replace(/[^\d+]/g, "");
+        const telPill = phoneClean
+          ? `<a class="contact-pill" href="tel:${escapeHtml(phoneClean)}">📞 Qo‘ng‘iroq</a>`
+          : "";
+        const tgPill = c.username
+          ? `<a class="contact-pill" href="https://t.me/${escapeHtml(c.username)}" target="_blank" rel="noopener">💬 Telegram</a>`
+          : "";
+        return `
           <div class="card">
             <div class="order-card-top">
               <strong>${escapeHtml(c.full_name || "Noma’lum")}</strong>
@@ -593,14 +638,45 @@
               ${c.username ? `@${escapeHtml(c.username)} · ` : ""}ID: <code>${c.telegram_id}</code><br/>
               📦 Buyurtmalar: <strong>${c.orders_count}</strong> · 💰 ${formatUZS(c.total_spent)}
             </div>
+            ${telPill || tgPill ? `<div class="contact-pills">${telPill}${tgPill}</div>` : ""}
           </div>
-        `
-        )
-        .join("");
+        `;
+      })
+      .join("");
+  }
+
+  async function loadAdminCustomers() {
+    const list = document.getElementById("admin-customers-list");
+    const empty = document.getElementById("admin-customers-empty");
+    try {
+      state.adminCustomersCache = await apiFetch("/api/admin/customers");
+      renderAdminCustomers();
     } catch (err) {
       list.innerHTML = `<div class="alert alert-warning">${escapeHtml(err.message)}</div>`;
       empty.classList.add("hidden");
     }
+  }
+
+  function renderAdminOrders() {
+    const list = document.getElementById("admin-orders-list");
+    const empty = document.getElementById("admin-orders-empty");
+    const q = (document.getElementById("admin-order-search")?.value || "").trim().toLowerCase();
+    const items = state.adminOrdersCache.filter((o) => {
+      if (!q) return true;
+      return (
+        String(o.id).includes(q) ||
+        (o.customer_name || "").toLowerCase().includes(q) ||
+        (o.customer_phone || "").toLowerCase().includes(q) ||
+        (o.delivery_address || "").toLowerCase().includes(q)
+      );
+    });
+    if (!items.length) {
+      list.innerHTML = "";
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+    list.innerHTML = items.map((o) => renderOrderCard(o, true)).join("");
   }
 
   async function loadAdminOrders() {
@@ -608,14 +684,12 @@
     const list = document.getElementById("admin-orders-list");
     const empty = document.getElementById("admin-orders-empty");
     try {
-      const orders = await apiFetch(`/api/admin/orders?status=${encodeURIComponent(filter)}`);
-      if (!orders.length) {
-        list.innerHTML = "";
-        empty.classList.remove("hidden");
-        return;
-      }
-      empty.classList.add("hidden");
-      list.innerHTML = orders.map((o) => renderOrderCard(o, true)).join("");
+      state.adminOrdersCache = await apiFetch(`/api/admin/orders?status=${encodeURIComponent(filter)}`);
+      const pending = state.adminOrdersCache.filter(
+        (o) => o.status === "pending_review" || o.status === "paid_demo"
+      ).length;
+      if (filter === "all" || filter === "pending") updateAdminOrdersBadge(pending);
+      renderAdminOrders();
     } catch (err) {
       list.innerHTML = `<div class="alert alert-warning">${escapeHtml(err.message)}</div>`;
       empty.classList.add("hidden");
@@ -1205,6 +1279,64 @@
       if (!pdProduct) return;
       addToCart(pdProduct.id);
       document.getElementById("product-detail-modal").classList.add("hidden");
+    });
+
+    // Favorites heart toggle
+    document.getElementById("catalog-grid").addEventListener("click", (e) => {
+      const favBtn = e.target.closest("[data-fav-prod]");
+      if (!favBtn) return;
+      e.stopPropagation();
+      const pid = Number(favBtn.dataset.favProd);
+      const idx = state.favIds.indexOf(pid);
+      if (idx >= 0) {
+        state.favIds.splice(idx, 1);
+        showToast("Sevimlilardan olib tashlandi");
+      } else {
+        state.favIds.push(pid);
+        showToast("❤️ Sevimlilarga qo‘shildi!");
+      }
+      try {
+        localStorage.setItem("sochiqchi_favs", JSON.stringify(state.favIds));
+      } catch {
+        // ignore
+      }
+      renderCatalog();
+    });
+
+    // Clear cart button
+    document.getElementById("clear-cart-btn")?.addEventListener("click", () => {
+      if (!state.cart.length) return;
+      state.cart = [];
+      saveCart();
+      renderCart();
+      showToast("Savatcha tozalandi");
+    });
+
+    // Admin live search
+    document.getElementById("admin-order-search")?.addEventListener("input", renderAdminOrders);
+    document.getElementById("admin-customer-search")?.addEventListener("input", renderAdminCustomers);
+
+    // Product share button
+    document.getElementById("pd-share-btn")?.addEventListener("click", async () => {
+      if (!pdProduct) return;
+      const variantsText = (pdProduct.variants || [])
+        .map((v) => `• ${v.size}: ${formatUZS(v.price)}`)
+        .join("\n");
+      const shareText = `🧺 ${pdProduct.name} — Sochiqchi Urgut\n${variantsText}\n\nBuyurtma: https://t.me/Sochiqchiurgutbot`;
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: pdProduct.name, text: shareText });
+          return;
+        } catch {
+          // fallback to clipboard
+        }
+      }
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(shareText);
+        showToast("Mahsulot ma’lumotlari nusxalandi!");
+      } else {
+        showToast("Ulashish nusxalandi");
+      }
     });
   }
 

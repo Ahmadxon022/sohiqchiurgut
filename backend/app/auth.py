@@ -118,13 +118,24 @@ def verify_telegram_init_data(init_data: str, bot_token: str, max_age_seconds: i
     return user_data
 
 
+def is_whitelisted_admin(telegram_id: Optional[int], username: Optional[str], settings: Settings) -> bool:
+    if telegram_id is not None and telegram_id in settings.admin_ids:
+        return True
+    if username:
+        cleaned = username.strip().lstrip("@").lower()
+        if cleaned in settings.allowed_admin_usernames:
+            return True
+    return False
+
+
 def _upsert_user(db: Session, tg_user: Dict[str, Any], settings: Settings) -> User:
     telegram_id = int(tg_user["id"])
     username = tg_user.get("username")
     first_name = (tg_user.get("first_name") or "").strip()
     last_name = (tg_user.get("last_name") or "").strip()
     tg_full_name = f"{first_name} {last_name}".strip() or f"User {telegram_id}"
-    role = UserRole.ADMIN.value if telegram_id in settings.admin_ids else UserRole.CUSTOMER.value
+    is_admin = is_whitelisted_admin(telegram_id, username, settings)
+    role = UserRole.ADMIN.value if is_admin else UserRole.CUSTOMER.value
 
     user = db.scalar(select(User).where(User.telegram_id == telegram_id))
     if user is None:
@@ -143,7 +154,7 @@ def _upsert_user(db: Session, tg_user: Dict[str, Any], settings: Settings) -> Us
         if user.username != username:
             user.username = username
             changed = True
-        if user.role != role and role == UserRole.ADMIN.value:
+        if user.role != role:
             user.role = role
             changed = True
         if not user.full_name and tg_full_name:
@@ -210,23 +221,24 @@ def require_admin(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Optional[User]:
-    # 1. Signed admin token (from password login in browser or Mini App)
+    # 1. Signed admin token (issued only after whitelist + password check)
     if x_admin_token:
         payload = verify_signed_token(x_admin_token, settings)
         if payload and payload.get("role") == UserRole.ADMIN.value:
             uid = payload.get("uid")
             if uid:
-                return db.scalar(select(User).where(User.id == int(uid)))
-            return None
+                u = db.scalar(select(User).where(User.id == int(uid)))
+                if u is not None and is_whitelisted_admin(u.telegram_id, u.username, settings):
+                    return u
+            else:
+                return None
 
-    # 2. Telegram initData or session token for admin user
+    # 2. Telegram initData or session token for strictly whitelisted admin
     user = get_optional_user(x_telegram_init_data, x_session_token, db, settings)
-    if user is not None and (
-        user.telegram_id in settings.admin_ids or user.role == UserRole.ADMIN.value
-    ):
+    if user is not None and is_whitelisted_admin(user.telegram_id, user.username, settings):
         return user
 
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="Bu amal faqat adminlar uchun ruxsat etilgan. Parol bilan kiring.",
+        detail="Bu amal faqat ruxsat etilgan adminlar uchun.",
     )

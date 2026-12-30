@@ -854,3 +854,90 @@ html, body {
 .product-name {
   cursor: pointer;
 }
+
+/* Polished Boutique Design Upgrades */
+.app-header {
+  background: linear-gradient(135deg, #0b5d56 0%, #0f766e 60%, #14b8a6 100%);
+  color: #ffffff;
+  border-bottom: none;
+  box-shadow: 0 4px 16px rgba(15, 118, 110, 0.22);
+}
+
+.app-header .brand-subtitle {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.app-header .brand-logo {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+
+.app-header .btn-ghost {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.app-header .role-pill {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.product-card {
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  border-radius: 16px;
+}
+
+.product-card:active {
+  transform: scale(0.985);
+}
+
+.fav-btn {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  z-index: 4;
+}
+
+.contact-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.contact-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  background: var(--accent-soft);
+  color: var(--primary);
+  border: 1px solid rgba(15, 118, 110, 0.25);
+}
+
+.bottom-nav {
+  box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08);
+  border-top: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+.stat-card {
+  border-radius: 16px;
+}

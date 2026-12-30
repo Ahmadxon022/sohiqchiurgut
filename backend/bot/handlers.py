@@ -55,13 +55,17 @@ class AdminLoginState(StatesGroup):
 
 
 # ---------- Helpers ----------
-def _is_user_admin(telegram_id: int) -> bool:
+def _is_user_admin(telegram_id: int, username: str | None = None) -> bool:
     settings = get_settings()
     if telegram_id in settings.admin_ids:
         return True
+    if username and username.strip().lstrip("@").lower() in settings.allowed_admin_usernames:
+        return True
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.telegram_id == telegram_id))
-        return bool(user and user.role == UserRole.ADMIN.value)
+        if user and user.username:
+            return user.username.strip().lstrip("@").lower() in settings.allowed_admin_usernames
+    return False
 
 
 def _resolve_image_path(image_url: str | None) -> Path | None:
@@ -201,7 +205,8 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
         return
 
     full_name = f"{tg_user.first_name or ''} {tg_user.last_name or ''}".strip() or f"User {tg_user.id}"
-    env_admin = tg_user.id in settings.admin_ids
+    is_admin = _is_user_admin(tg_user.id, tg_user.username)
+    role_val = UserRole.ADMIN.value if is_admin else UserRole.CUSTOMER.value
 
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.telegram_id == tg_user.id))
@@ -210,19 +215,17 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
                 telegram_id=tg_user.id,
                 username=tg_user.username,
                 full_name=full_name,
-                role=UserRole.ADMIN.value if env_admin else UserRole.CUSTOMER.value,
+                role=role_val,
                 is_registered=False,
             )
             db.add(user)
             db.commit()
         else:
             user.username = tg_user.username
-            if env_admin:
-                user.role = UserRole.ADMIN.value
+            user.role = role_val
             if not user.full_name:
                 user.full_name = full_name
             db.commit()
-        is_admin = env_admin or user.role == UserRole.ADMIN.value
 
     is_https = settings.webapp_url.startswith("https://")
 
@@ -240,7 +243,7 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     else:
         text = (
             f"Assalomu alaykum, <b>{html.escape(full_name)}</b>! 👋\n\n"
-            "<b>Sohiqchiurgut</b> — sifatli sochiqlar onlayn katalogi va buyurtma botiga xush kelibsiz!\n\n"
+            "<b>Sochiqchi Urgut</b> — sifatli sochiqlar onlayn katalogi va buyurtma botiga xush kelibsiz!\n\n"
             "• <b>🛍 Mini App</b> — zamonaviy ilova orqali ko‘rish va buyurtma berish\n"
             "• <b>🧺 Mahsulotlar / 🛒 Buyurtma berish</b> — bot tugmalari orqali buyurtma berish\n"
             "• <b>📝 Ro‘yxatdan o‘tish</b> — ism va telefon raqamni saqlash\n"
@@ -263,7 +266,7 @@ async def cmd_id(message: Message) -> None:
 @router.message(Command("help"))
 async def cmd_help(message: Message) -> None:
     await message.answer(
-        "<b>Sohiqchiurgut bot buyruqlari:</b>\n"
+        "<b>Sochiqchi Urgut bot buyruqlari:</b>\n"
         "/start — Asosiy menyu va Mini App tugmasi\n"
         "/admin — Admin Panelga kirish\n"
         "/id — Telegram ID raqamingizni bilish\n"
@@ -667,7 +670,7 @@ async def order_pay_card(callback: CallbackQuery, state: FSMContext) -> None:
         card_row = db.get(AppSetting, "admin_card_number")
         holder_row = db.get(AppSetting, "admin_card_holder")
         card_num = (card_row.value if card_row and card_row.value else settings.admin_card_number) or "8600 0000 0000 0000"
-        card_holder = (holder_row.value if holder_row and holder_row.value else settings.admin_card_holder) or "Sohiqchiurgut"
+        card_holder = (holder_row.value if holder_row and holder_row.value else settings.admin_card_holder) or "Sochiqchi Urgut"
     data = await state.get_data()
 
     await state.set_state(OrderState.waiting_receipt)
@@ -850,18 +853,16 @@ async def open_admin_panel(message: Message, state: FSMContext) -> None:
     tg_user = message.from_user
     if tg_user is None:
         return
-    if _is_user_admin(tg_user.id):
+    if _is_user_admin(tg_user.id, tg_user.username):
         await message.answer(
-            "⚙️ <b>Admin Panel</b>",
+            "⚙️ <b>Admin Panel — Sochiqchi Urgut</b>",
             reply_markup=build_admin_reply_kb(get_settings().webapp_url),
         )
         await message.answer("Kerakli bo‘limni tanlang:", reply_markup=build_admin_menu_kb())
         return
 
-    await state.set_state(AdminLoginState.waiting_password)
     await message.answer(
-        "🔐 <b>Admin Panelga kirish</b>\n\nParolni kiriting:",
-        reply_markup=build_cancel_kb(),
+        "⛔ <b>Ruxsat yo‘q.</b>\nAdmin Panel faqat belgilangan adminlar (@IRW77, @ir0100, @abdurohman_007, @Ahmadxon022) uchun ochiq."
     )
 
 

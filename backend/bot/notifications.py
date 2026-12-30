@@ -35,14 +35,16 @@ def format_uzs(amount: int) -> str:
 def _get_all_admin_telegram_ids() -> Set[int]:
     settings = get_settings()
     ids: Set[int] = set(settings.admin_ids)
+    allowed_usernames = settings.allowed_admin_usernames
     try:
         with SessionLocal() as db:
-            db_admins = db.scalars(
-                select(User.telegram_id).where(User.role == UserRole.ADMIN.value)
-            ).all()
-            for tg_id in db_admins:
-                if tg_id:
-                    ids.add(int(tg_id))
+            users = db.scalars(select(User)).all()
+            for u in users:
+                uname = (u.username or "").strip().lstrip("@").lower()
+                if u.telegram_id and (
+                    u.telegram_id in settings.admin_ids or (uname and uname in allowed_usernames)
+                ):
+                    ids.add(int(u.telegram_id))
     except Exception as exc:
         logger.warning("DB adminlarini olishda xato: %s", exc)
     return ids
@@ -135,7 +137,7 @@ async def notify_customer_order_status(
         f"📦 <b>Buyurtma #{order_id} holati yangilandi</b>\n\n"
         f"Holat: <b>{status_label}</b>\n"
         f"Summa: <b>{format_uzs(int(total_amount))}</b>\n\n"
-        "Sohiqchiurgut xizmatidan foydalanganingiz uchun rahmat!"
+        "<b>Sochiqchi Urgut</b> xizmatidan foydalanganingiz uchun rahmat!"
     )
 
     try:
