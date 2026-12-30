@@ -1,23 +1,37 @@
+databases:
+  - name: sohiqchiurgut-db
+    plan: free
+    region: oregon
+    databaseName: sohiqchiurgut
+    user: sohiqchi
+
 services:
   - type: web
     name: sohiqchiurgut
     runtime: docker
     plan: free
+    region: oregon
     envVars:
       - key: BOT_TOKEN
         sync: false
       - key: BOT_USERNAME
         value: Sochiqchiurgutbot
+      - key: ALLOWED_ADMIN_USERNAMES
+        value: irw77,ir0100,abdurohman_007,ahmadxon022
       - key: ADMIN_PASSWORD
         sync: false
       - key: ADMIN_CARD_NUMBER
         sync: false
       - key: ADMIN_CARD_HOLDER
-        sync: false
+        value: Sochiqchi Urgut
       - key: WEBAPP_URL
         sync: false
       - key: DATABASE_URL
-        value: sqlite:///./sohiqchiurgut.db
+        fromDatabase:
+          name: sohiqchiurgut-db
+          property: connectionString
+      - key: KEEP_ALIVE
+        value: "true"
       - key: RUN_BOT
         value: "true"
       - key: SEED_DEMO_DATA
