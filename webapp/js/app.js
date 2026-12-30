@@ -604,8 +604,11 @@
     try {
       const s = await apiFetch("/api/admin/stats");
       grid.innerHTML = `
-        <div class="stat-card wide" style="background:var(--accent-soft);border-color:var(--primary);">
-          <div class="stat-label">Bugungi tushum (${s.today_orders} ta buyurtma)</div>
+        <div class="stat-card wide" id="open-sales-history-btn" style="background:var(--accent-soft);border-color:var(--primary);cursor:pointer;">
+          <div class="order-card-top" style="margin-bottom:2px;">
+            <span class="stat-label">Bugungi tushum (${s.today_orders} ta buyurtma)</span>
+            <span style="font-size:11px;color:#34d399;font-weight:700;">📅 Savdo tarixi ›</span>
+          </div>
           <div class="stat-value">${formatUZS(s.today_revenue)}</div>
           <div class="cart-item-meta" style="margin-top:6px;">
             💳 Karta: <strong>${formatUZS(s.today_card_revenue)}</strong> · 💵 Naqd: <strong>${formatUZS(s.today_cash_revenue)}</strong>
@@ -1485,6 +1488,60 @@
       switchTab("catalog");
       loadFilters();
       loadCatalog();
+    });
+    // Sales history modal (opened by clicking Bugungi tushum)
+    document.getElementById("admin-stats-grid")?.addEventListener("click", async (e) => {
+      if (!e.target.closest("#open-sales-history-btn")) return;
+      const modal = document.getElementById("sales-history-modal");
+      const list = document.getElementById("sales-history-list");
+      const empty = document.getElementById("sales-history-empty");
+      modal.classList.remove("hidden");
+      list.innerHTML = `<div class="cart-item-meta" style="text-align:center;padding:16px;">Yuklanmoqda...</div>`;
+      empty.classList.add("hidden");
+      try {
+        const days = await apiFetch("/api/admin/sales-history");
+        if (!days.length) {
+          list.innerHTML = "";
+          empty.classList.remove("hidden");
+          return;
+        }
+        empty.classList.add("hidden");
+        list.innerHTML = days
+          .map(
+            (d) => `
+            <div class="card">
+              <div class="order-card-top">
+                <strong style="font-size:14px;">📅 ${escapeHtml(d.date)}</strong>
+                <span class="status-badge status-completed">${d.orders_count} ta</span>
+              </div>
+              <div style="font-size:17px;font-weight:800;color:#34d399;margin:2px 0 4px;">
+                ${formatUZS(d.total_revenue)}
+              </div>
+              <div class="cart-item-meta" style="margin-bottom:6px;">
+                💳 Karta: <strong>${formatUZS(d.card_revenue)}</strong> · 💵 Naqd: <strong>${formatUZS(d.cash_revenue)}</strong>
+              </div>
+              <div style="border-top:1px solid var(--border);padding-top:6px;display:flex;flex-direction:column;gap:4px;">
+                ${(d.orders || [])
+                  .map(
+                    (o) => `
+                    <div style="display:flex;justify-content:space-between;font-size:12px;">
+                      <span>#${o.id} · ${escapeHtml(o.customer_name)} (${escapeHtml(o.time)})${o.handled_by_name ? ` · 👮 ${escapeHtml(o.handled_by_name)}` : ""}</span>
+                      <strong>${formatUZS(o.total_amount)}</strong>
+                    </div>`
+                  )
+                  .join("")}
+              </div>
+            </div>
+          `
+          )
+          .join("");
+      } catch (err) {
+        list.innerHTML = `<div class="alert alert-warning">${escapeHtml(err.message)}</div>`;
+      }
+    });
+
+    document.getElementById("close-sh-btn")?.addEventListener("click", () => {
+      document.getElementById("sales-history-modal").classList.add("hidden");
     });
   }
 

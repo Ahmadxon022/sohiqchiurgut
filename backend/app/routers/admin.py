@@ -559,3 +559,53 @@ def admin_list_history(
     return list(
         db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(100)).all()
     )
+
+
+@router.get("/sales-history")
+def admin_sales_history(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    orders = list(
+        db.scalars(
+            select(Order)
+            .where(Order.status != OrderStatus.REJECTED.value)
+            .order_by(Order.created_at.desc())
+            .limit(500)
+        ).all()
+    )
+
+    days_map: dict = {}
+    for o in orders:
+        day_key = o.created_at.strftime("%Y-%m-%d") if o.created_at else "Noma'lum"
+        if day_key not in days_map:
+            days_map[day_key] = {
+                "date": day_key,
+                "orders_count": 0,
+                "total_revenue": 0,
+                "card_revenue": 0,
+                "cash_revenue": 0,
+                "orders": [],
+            }
+        entry = days_map[day_key]
+        amt = int(o.total_amount or 0)
+        is_card = (o.payment_method or "").lower() in {"karta", "demo_card"}
+        entry["orders_count"] += 1
+        entry["total_revenue"] += amt
+        if is_card:
+            entry["card_revenue"] += amt
+        else:
+            entry["cash_revenue"] += amt
+        entry["orders"].append(
+            {
+                "id": o.id,
+                "time": o.created_at.strftime("%H:%M") if o.created_at else "",
+                "customer_name": o.customer_name,
+                "payment_method": o.payment_method,
+                "status": o.status,
+                "total_amount": amt,
+                "handled_by_name": o.handled_by_name,
+            }
+        )
+
+    return sorted(days_map.values(), key=lambda d: d["date"], reverse=True)
