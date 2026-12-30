@@ -35,6 +35,6 @@ services:
       - key: RUN_BOT
         value: "true"
       - key: SEED_DEMO_DATA
-        value: "true"
+        value: "false"
       - key: DEV_AUTH_BYPASS
         value: "false"

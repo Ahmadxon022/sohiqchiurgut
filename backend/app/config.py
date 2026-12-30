@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     dev_user_username: str = Field(default="test_user", alias="DEV_USER_USERNAME")
 
     run_bot: bool = Field(default=True, alias="RUN_BOT")
-    seed_demo_data: bool = Field(default=True, alias="SEED_DEMO_DATA")
+    seed_demo_data: bool = Field(default=False, alias="SEED_DEMO_DATA")
 
     init_data_max_age_seconds: int = 86400  # 24 hours
 

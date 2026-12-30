@@ -137,12 +137,44 @@
       <!-- A2. ADMIN PRODUCTS (view / edit / toggle / delete) -->
       <section id="view-adm-products" class="view">
         <div class="section-header-row">
-          <h2 class="section-title">Mahsulotlar</h2>
-          <button type="button" id="admin-refresh-products" class="btn btn-ghost btn-sm">Yangilash</button>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <h2 class="section-title" style="margin:0;">Mahsulotlar</h2>
+            <span id="admin-products-count" class="count-pill">0</span>
+          </div>
+          <button type="button" id="admin-refresh-products" class="btn btn-glass btn-sm">↻ Yangilash</button>
         </div>
         <div id="admin-products-list" class="admin-products-list"></div>
-        <div id="admin-products-empty" class="empty-state hidden">
-          <p>Hozircha mahsulotlar yo‘q.</p>
+        <div id="admin-products-empty" class="empty-glass-card hidden">
+          <div class="empty-glow-wrap" aria-hidden="true">
+            <svg viewBox="0 0 180 120" width="140" height="94" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="tw1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#f7f1e3"/>
+                  <stop offset="100%" stop-color="#d8ccb4"/>
+                </linearGradient>
+                <linearGradient id="tw2" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#ede4d2"/>
+                  <stop offset="100%" stop-color="#c4b59a"/>
+                </linearGradient>
+              </defs>
+              <ellipse cx="90" cy="100" rx="64" ry="12" fill="rgba(16,185,129,0.22)"/>
+              <rect x="26" y="64" width="90" height="24" rx="11" fill="url(#tw2)"/>
+              <rect x="26" y="75" width="90" height="4" rx="2" fill="rgba(160,140,110,0.4)"/>
+              <rect x="34" y="45" width="76" height="23" rx="10" fill="url(#tw1)"/>
+              <rect x="34" y="55" width="76" height="3" rx="1.5" fill="rgba(175,155,125,0.35)"/>
+              <path d="M108 32 h44 l-6 46 c-1 7 -7 12 -14 12 h-4 c-7 0 -13 -5 -14 -12 z" fill="url(#tw2)"/>
+              <path d="M104 34 c0 -8 52 -8 52 0 c0 6 -52 6 -52 0 z" fill="#f5ede0"/>
+              <path d="M122 30 q8 -14 16 0 q8 -14 0 8 h-16 q-8 -22 0 -8 z" fill="#e8dcc8"/>
+              <circle cx="24" cy="40" r="2" fill="#fcd34d" opacity="0.8"/>
+              <circle cx="158" cy="28" r="2" fill="#6ee7b7" opacity="0.8"/>
+              <circle cx="72" cy="26" r="1.5" fill="#fef08a" opacity="0.7"/>
+            </svg>
+          </div>
+          <h3 class="empty-title">Hozircha mahsulotlar yo‘q.</h3>
+          <p class="empty-subtitle">Sotuvni boshlash uchun birinchi mahsulotingizni qo‘shing.</p>
+          <button type="button" id="empty-add-product-btn" class="btn btn-primary btn-glow">
+            + Birinchi mahsulotni qo‘shish
+          </button>
         </div>
       </section>
 
@@ -238,17 +270,18 @@
     </nav>
 
     <!-- ADMIN BOTTOM NAV (shown ONLY for admins) -->
-    <nav id="admin-nav" class="bottom-nav hidden" aria-label="Admin menyusi">
+    <nav id="admin-nav" class="bottom-nav admin-glass-nav hidden" aria-label="Admin menyusi">
       <button type="button" class="nav-item active" data-tab="adm-orders">
-        <span class="nav-icon">📦<span id="admin-orders-badge" class="badge hidden">0</span></span>
+        <span class="nav-icon">🛍<span id="admin-orders-badge" class="badge hidden">0</span></span>
         <span>Buyurtmalar</span>
       </button>
       <button type="button" class="nav-item" data-tab="adm-products">
-        <span class="nav-icon">🧺</span>
+        <span class="nav-icon">🏷</span>
         <span>Mahsulotlar</span>
       </button>
+      <button type="button" class="nav-fab" data-tab="adm-add" aria-label="Qo‘shish">+</button>
       <button type="button" class="nav-item" data-tab="adm-add">
-        <span class="nav-icon">➕</span>
+        <span class="nav-icon">＋</span>
         <span>Qo‘shish</span>
       </button>
       <button type="button" class="nav-item" data-tab="adm-customers">

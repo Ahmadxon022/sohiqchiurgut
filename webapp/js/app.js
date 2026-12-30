@@ -744,8 +744,10 @@
   async function loadAdminProducts() {
     const list = document.getElementById("admin-products-list");
     const empty = document.getElementById("admin-products-empty");
+    const countEl = document.getElementById("admin-products-count");
     try {
       state.adminProducts = await apiFetch("/api/admin/products");
+      if (countEl) countEl.textContent = String(state.adminProducts.length);
       if (!state.adminProducts.length) {
         list.innerHTML = "";
         empty.classList.remove("hidden");
@@ -783,8 +785,12 @@
 
   // ---------- Event Bindings ----------
   function bindEvents() {
-    document.querySelectorAll(".nav-item").forEach((btn) => {
+    document.querySelectorAll(".nav-item, .nav-fab").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+    document.getElementById("empty-add-product-btn")?.addEventListener("click", () => {
+      resetProductForm();
+      switchTab("adm-add");
     });
     document.querySelectorAll("[data-go-tab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.goTab));
