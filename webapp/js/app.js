@@ -195,18 +195,44 @@
     const errEl = document.getElementById("auth-error");
     errEl.classList.add("hidden");
 
-    // 1. Check personal signed admin token passed by Bot's Admin Mini App button
     const urlParams = new URLSearchParams(window.location.search);
     const admParam = urlParams.get("adm_t");
     if (admParam) {
-      state.adminToken = admParam;
-      localStorage.setItem("sohiqchiurgut_admin_token", admParam);
       urlParams.delete("adm_t");
       const cleanQs = urlParams.toString();
       window.history.replaceState({}, "", window.location.pathname + (cleanQs ? "?" + cleanQs : ""));
     }
 
-    if (state.adminToken) {
+    // 1. If opened inside Telegram with initData, ALWAYS verify who the actual user is first!
+    if (state.initData) {
+      try {
+        state.user = await apiFetch("/api/auth/me");
+        if (state.user && state.user.is_admin) {
+          if (admParam) {
+            state.adminToken = admParam;
+            localStorage.setItem("sohiqchiurgut_admin_token", admParam);
+          }
+          applyAdminMode();
+          return true;
+        }
+        // Strictly a regular customer -> ALWAYS wipe any cached admin token!
+        state.adminToken = "";
+        localStorage.removeItem("sohiqchiurgut_admin_token");
+        if (state.user && !state.user.is_registered) {
+          document.getElementById("reg-name").value = state.user.full_name || "";
+          document.getElementById("reg-phone").value = state.user.phone || "";
+          document.getElementById("register-modal").classList.remove("hidden");
+        }
+        return false;
+      } catch {
+        // fall through only if initData check fails
+      }
+    }
+
+    // 2. Fallback: personal signed ?adm_t= token from Bot Admin button (strictly verified on backend)
+    if (admParam) {
+      state.adminToken = admParam;
+      localStorage.setItem("sohiqchiurgut_admin_token", admParam);
       try {
         await apiFetch("/api/admin/stats");
         applyAdminMode();
@@ -217,21 +243,23 @@
       }
     }
 
-    try {
-      state.user = await apiFetch("/api/auth/me");
-      if (state.user && state.user.is_admin) {
-        applyAdminMode();
-        return true;
+    // 3. Regular customer session in browser (never auto-admin without explicit token)
+    state.adminToken = "";
+    localStorage.removeItem("sohiqchiurgut_admin_token");
+
+    if (state.sessionToken) {
+      try {
+        state.user = await apiFetch("/api/auth/me");
+        if (state.user && state.user.is_admin) {
+          applyAdminMode();
+          return true;
+        }
+      } catch {
+        state.sessionToken = "";
+        localStorage.removeItem("sohiqchiurgut_session");
       }
-      if (state.user && !state.user.is_registered) {
-        document.getElementById("reg-name").value = state.user.full_name || "";
-        document.getElementById("reg-phone").value = state.user.phone || "";
-        document.getElementById("register-modal").classList.remove("hidden");
-      }
-      return false;
-    } catch {
-      return false;
     }
+    return false;
   }
 
   // ---------- Customer Catalog ----------
