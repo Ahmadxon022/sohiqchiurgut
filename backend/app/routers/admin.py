@@ -10,14 +10,36 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import create_signed_token, get_optional_user, is_whitelisted_admin, require_admin
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.models import Order, OrderStatus, Product, ProductVariant, User, UserRole
-from app.schemas import AdminCustomerOut, AdminStatsOut, OrderOut, OrderStatusUpdateIn, ProductOut
+from app.models import AuditLog, Order, OrderStatus, Product, ProductVariant, User, UserRole
+from app.schemas import AdminCustomerOut, AdminStatsOut, AuditLogOut, OrderOut, OrderStatusUpdateIn, ProductOut
 from app.uploads import remove_uploaded_image, save_product_image
 from bot.notifications import notify_customer_order_status
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 VALID_ORDER_STATUSES = {s.value for s in OrderStatus}
+
+
+def _log_admin_action(
+    db: Session,
+    admin_user: Optional[User],
+    action: str,
+    details: str,
+    order: Optional[Order] = None,
+) -> None:
+    admin_name = (admin_user.full_name if admin_user and admin_user.full_name else None) or "Admin"
+    admin_username = admin_user.username if admin_user else None
+    db.add(
+        AuditLog(
+            admin_name=admin_name,
+            admin_username=admin_username,
+            action=action,
+            order_id=order.id if order else None,
+            customer_name=order.customer_name if order else None,
+            customer_phone=order.customer_phone if order else None,
+            details=details,
+        )
+    )
 
 
 class AdminLoginIn(BaseModel):
@@ -477,7 +499,7 @@ def admin_update_order_status(
     order_id: int,
     payload: OrderStatusUpdateIn,
     background_tasks: BackgroundTasks,
-    _: User = Depends(require_admin),
+    admin_user: Optional[User] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Order:
     new_status = payload.status.strip().lower()
@@ -496,6 +518,24 @@ def admin_update_order_status(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Buyurtma topilmadi.")
 
     order.status = new_status
+    if admin_user is not None:
+        order.handled_by_name = admin_user.full_name or admin_user.username or "Admin"
+        order.handled_by_username = admin_user.username
+
+    action_map = {
+        "accepted": "Buyurtmani qabul qildi",
+        "completed": "Yukni topshirib yakunladi",
+        "rejected": "Buyurtmani rad etdi",
+    }
+    action_text = action_map.get(new_status, f"Statusni o‘zgartirdi: {new_status}")
+    items_summary = ", ".join(f"{it.product_name} ({it.size})×{it.quantity}" for it in order.items)
+    _log_admin_action(
+        db,
+        admin_user,
+        action=new_status,
+        order=order,
+        details=f"{action_text} — #{order.id} ({order.total_amount:,} so‘m). {items_summary}".replace(",", " "),
+    )
     db.commit()
     db.refresh(order)
 
@@ -509,3 +549,13 @@ def admin_update_order_status(
         )
 
     return order
+
+
+@router.get("/history", response_model=List[AuditLogOut])
+def admin_list_history(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> List[AuditLog]:
+    return list(
+        db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(100)).all()
+    )

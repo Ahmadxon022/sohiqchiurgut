@@ -61,3 +61,7 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE orders ADD COLUMN latitude FLOAT"))
             if "longitude" not in cols:
                 conn.execute(text("ALTER TABLE orders ADD COLUMN longitude FLOAT"))
+            if "handled_by_name" not in cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN handled_by_name VARCHAR(160)"))
+            if "handled_by_username" not in cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN handled_by_username VARCHAR(100)"))

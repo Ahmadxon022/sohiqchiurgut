@@ -124,10 +124,26 @@ class OrderOut(BaseModel):
     receipt_url: Optional[str] = None
     is_demo_payment: bool
     status: str
+    handled_by_name: Optional[str] = None
+    handled_by_username: Optional[str] = None
     total_amount: int
     created_at: datetime
     updated_at: datetime
     items: List[OrderItemOut] = Field(default_factory=list)
+
+
+class AuditLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    admin_name: str
+    admin_username: Optional[str] = None
+    action: str
+    order_id: Optional[int] = None
+    customer_name: Optional[str] = None
+    customer_phone: Optional[str] = None
+    details: str
+    created_at: datetime
 
 
 class OrderStatusUpdateIn(BaseModel):

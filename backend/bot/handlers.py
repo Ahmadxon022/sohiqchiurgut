@@ -1139,14 +1139,38 @@ async def admin_update_status_cb(callback: CallbackQuery) -> None:
     _, _, order_id_str, new_status = callback.data.split(":")
     order_id = int(order_id_str)
 
+    from app.models import AuditLog
+
+    adm_tg = callback.from_user
+    adm_full = f"{adm_tg.first_name or ''} {adm_tg.last_name or ''}".strip() or adm_tg.username or "Admin"
+
     with SessionLocal() as db:
         order = db.scalar(
-            select(Order).options(selectinload(Order.user)).where(Order.id == order_id)
+            select(Order).options(selectinload(Order.user), selectinload(Order.items)).where(Order.id == order_id)
         )
         if order is None:
             await callback.answer("Buyurtma topilmadi", show_alert=True)
             return
         order.status = new_status
+        order.handled_by_name = adm_full
+        order.handled_by_username = adm_tg.username
+        action_map = {
+            "accepted": "Buyurtmani qabul qildi (bot)",
+            "completed": "Yukni topshirib yakunladi (bot)",
+            "rejected": "Buyurtmani rad etdi (bot)",
+        }
+        items_summary = ", ".join(f"{it.product_name} ({it.size})×{it.quantity}" for it in order.items)
+        db.add(
+            AuditLog(
+                admin_name=adm_full,
+                admin_username=adm_tg.username,
+                action=new_status,
+                order_id=order.id,
+                customer_name=order.customer_name,
+                customer_phone=order.customer_phone,
+                details=f"{action_map.get(new_status, new_status)} — #{order.id} ({order.total_amount:,} so‘m). {items_summary}".replace(",", " "),
+            )
+        )
         db.commit()
         customer_tg_id = order.user.telegram_id if order.user else None
         total = order.total_amount

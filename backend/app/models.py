@@ -143,6 +143,8 @@ class Order(Base):
     status: Mapped[str] = mapped_column(
         String(30), default=OrderStatus.PAID_DEMO.value, nullable=False, index=True
     )
+    handled_by_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    handled_by_username: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     total_amount: Mapped[int] = mapped_column(Integer, nullable=False)  # in UZS (so'm)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -153,6 +155,20 @@ class Order(Base):
     items: Mapped[List["OrderItem"]] = relationship(
         back_populates="order", cascade="all, delete-orphan"
     )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    admin_name: Mapped[str] = mapped_column(String(160), default="Admin", nullable=False)
+    admin_username: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    action: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    order_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    customer_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    customer_phone: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    details: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class OrderItem(Base):

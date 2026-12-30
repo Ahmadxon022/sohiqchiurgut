@@ -164,6 +164,7 @@
     if (tab === "adm-info") {
       loadAdminStats();
       loadAdminSettings();
+      loadAdminHistory();
     }
   }
 
@@ -513,6 +514,12 @@
              </a>
            </div>`
         : "";
+    const handledByHtml =
+      isAdmin && o.handled_by_name
+        ? `<div class="cart-item-meta" style="margin-top:6px;color:#fbbf24;">
+             👮 Mas’ul admin: <strong>${escapeHtml(o.handled_by_name)}</strong>${o.handled_by_username ? ` (@${escapeHtml(o.handled_by_username)})` : ""}
+           </div>`
+        : "";
     return `
       <div class="order-card">
         <div class="order-card-top">
@@ -537,6 +544,7 @@
         </ul>
         ${mapHtml}
         ${receiptHtml}
+        ${handledByHtml}
         <div class="order-footer">
           <strong>Jami: ${formatUZS(o.total_amount)}</strong>
           ${
@@ -672,18 +680,21 @@
         const tgPill = c.username
           ? `<a class="contact-pill" href="https://t.me/${escapeHtml(c.username)}" target="_blank" rel="noopener">💬 Telegram</a>`
           : "";
+        const unameLow = (c.username || "").trim().toLowerCase();
+        const isAdm = c.role === "admin" || ["irw77", "ir0100", "abdurohman_007", "ahmadxon022"].includes(unameLow);
+        const badgeHtml = isAdm
+          ? `<span class="status-badge" style="background:rgba(251,191,36,0.16);color:#fbbf24;border:1px solid rgba(251,191,36,0.4);">👑 Admin</span>`
+          : `<span class="status-badge ${c.is_registered ? "status-completed" : "status-pending_review"}">${c.is_registered ? "Mijoz" : "Yangi"}</span>`;
         return `
           <div class="card">
             <div class="order-card-top">
               <strong>${escapeHtml(c.full_name || "Noma’lum")}</strong>
-              <span class="status-badge ${c.is_registered ? "status-completed" : "status-pending_review"}">
-                ${c.is_registered ? "Ro‘yxatdan o‘tgan" : "Yangi"}
-              </span>
+              ${badgeHtml}
             </div>
             <div class="cart-item-meta">
               📞 ${escapeHtml(c.phone || "Kiritilmagan")}<br/>
               ${c.username ? `@${escapeHtml(c.username)} · ` : ""}ID: <code>${c.telegram_id}</code><br/>
-              📦 Buyurtmalar: <strong>${c.orders_count}</strong> · 💰 ${formatUZS(c.total_spent)}
+              ${isAdm ? "🛡️ <strong>Boshqaruvchi (Admin)</strong>" : `📦 Buyurtmalar: <strong>${c.orders_count}</strong> · 💰 ${formatUZS(c.total_spent)}`}
             </div>
             ${telPill || tgPill ? `<div class="contact-pills">${telPill}${tgPill}</div>` : ""}
           </div>
@@ -698,6 +709,40 @@
     try {
       state.adminCustomersCache = await apiFetch("/api/admin/customers");
       renderAdminCustomers();
+    } catch (err) {
+      list.innerHTML = `<div class="alert alert-warning">${escapeHtml(err.message)}</div>`;
+      empty.classList.add("hidden");
+    }
+  }
+
+  async function loadAdminHistory() {
+    const list = document.getElementById("admin-history-list");
+    const empty = document.getElementById("admin-history-empty");
+    if (!list || !empty) return;
+    try {
+      const logs = await apiFetch("/api/admin/history");
+      if (!logs.length) {
+        list.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+      empty.classList.add("hidden");
+      list.innerHTML = logs
+        .map(
+          (l) => `
+          <div class="card">
+            <div class="order-card-top">
+              <strong style="font-size:13px;">👮 ${escapeHtml(l.admin_name)}${l.admin_username ? ` (@${escapeHtml(l.admin_username)})` : ""}</strong>
+              <span class="order-date">${formatDate(l.created_at)}</span>
+            </div>
+            <div class="cart-item-meta">
+              ${escapeHtml(l.details)}
+              ${l.customer_name ? `<br/>👤 Mijoz: <strong>${escapeHtml(l.customer_name)}</strong>${l.customer_phone ? ` · 📞 ${escapeHtml(l.customer_phone)}` : ""}` : ""}
+            </div>
+          </div>
+        `
+        )
+        .join("");
     } catch (err) {
       list.innerHTML = `<div class="alert alert-warning">${escapeHtml(err.message)}</div>`;
       empty.classList.add("hidden");
@@ -1066,6 +1111,7 @@
     document.getElementById("admin-refresh-info")?.addEventListener("click", () => {
       loadAdminStats();
       loadAdminSettings();
+      loadAdminHistory();
     });
 
     // Admin orders filter & status actions
