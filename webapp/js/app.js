@@ -159,9 +159,11 @@
     if (tab === "adm-orders") loadAdminOrders();
     if (tab === "adm-products") loadAdminProducts();
     if (tab === "adm-customers") {
-      loadAdminSettings();
-      loadAdminStats();
       loadAdminCustomers();
+    }
+    if (tab === "adm-info") {
+      loadAdminStats();
+      loadAdminSettings();
     }
   }
 
@@ -1026,9 +1028,10 @@
     document.getElementById("refresh-orders-btn").addEventListener("click", loadMyOrders);
     document.getElementById("admin-refresh-orders").addEventListener("click", loadAdminOrders);
     document.getElementById("admin-refresh-products").addEventListener("click", loadAdminProducts);
-    document.getElementById("admin-refresh-customers").addEventListener("click", () => {
+    document.getElementById("admin-refresh-customers").addEventListener("click", loadAdminCustomers);
+    document.getElementById("admin-refresh-info")?.addEventListener("click", () => {
       loadAdminStats();
-      loadAdminCustomers();
+      loadAdminSettings();
     });
 
     // Admin orders filter & status actions

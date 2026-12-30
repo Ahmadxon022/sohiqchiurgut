@@ -214,17 +214,34 @@
         </form>
       </section>
 
-      <!-- A4. ADMIN CUSTOMERS, STATS & CARD SETTINGS -->
+      <!-- A4. ADMIN CUSTOMERS ONLY -->
       <section id="view-adm-customers" class="view">
         <div class="section-header-row">
-          <h2 class="section-title">Mijozlar va Profil</h2>
+          <h2 class="section-title" style="margin:0;">Mijozlar</h2>
+          <button type="button" id="admin-refresh-customers" class="btn btn-glass btn-sm">↻ Yangilash</button>
+        </div>
+        <div class="search-bar" style="margin:10px 0 12px;">
+          <input type="search" id="admin-customer-search" placeholder="Mijoz ismi, telefoni yoki username..." autocomplete="off" />
+        </div>
+        <div id="admin-customers-list" class="orders-list"></div>
+        <div id="admin-customers-empty" class="empty-state hidden">
+          <p>Hozircha mijozlar yo‘q.</p>
+        </div>
+      </section>
+
+      <!-- A5. ADMIN INFO / MA'LUMOTLAR (Revenue, Card, Stats, Logout) -->
+      <section id="view-adm-info" class="view">
+        <div class="section-header-row">
+          <h2 class="section-title" style="margin:0;">Ma’lumotlar</h2>
           <div style="display:flex;gap:6px;">
-            <button type="button" id="admin-refresh-customers" class="btn btn-ghost btn-sm">Yangilash</button>
+            <button type="button" id="admin-refresh-info" class="btn btn-glass btn-sm">↻ Yangilash</button>
             <button type="button" id="admin-logout-btn" class="btn btn-danger btn-sm">🚪 Chiqish</button>
           </div>
         </div>
 
-        <form id="admin-card-form" class="card form-card" style="margin-bottom:14px;">
+        <div id="admin-stats-grid" class="stats-grid" style="margin:12px 0 14px;"></div>
+
+        <form id="admin-card-form" class="card form-card">
           <h3>💳 To‘lov kartasi sozlamalari</h3>
           <label class="field">
             <span>Karta raqami *</span>
@@ -236,16 +253,6 @@
           </label>
           <button type="submit" class="btn btn-primary btn-sm">Karta ma’lumotlarini saqlash</button>
         </form>
-
-        <div id="admin-stats-grid" class="stats-grid" style="margin-bottom:14px;"></div>
-        <h3 class="subsection-title">Ro‘yxatdan o‘tganlar</h3>
-        <div class="search-bar" style="margin-bottom:8px;">
-          <input type="search" id="admin-customer-search" placeholder="Mijoz ismi, telefoni yoki username..." autocomplete="off" />
-        </div>
-        <div id="admin-customers-list" class="orders-list"></div>
-        <div id="admin-customers-empty" class="empty-state hidden">
-          <p>Hozircha mijozlar yo‘q.</p>
-        </div>
       </section>
     </main>
 
@@ -269,7 +276,7 @@
       </button>
     </nav>
 
-    <!-- ADMIN BOTTOM NAV (shown ONLY for admins) -->
+    <!-- ADMIN BOTTOM NAV (ONLY 1 centered + FAB) -->
     <nav id="admin-nav" class="bottom-nav admin-glass-nav hidden" aria-label="Admin menyusi">
       <button type="button" class="nav-item active" data-tab="adm-orders">
         <span class="nav-icon">🛍<span id="admin-orders-badge" class="badge hidden">0</span></span>
@@ -279,14 +286,14 @@
         <span class="nav-icon">🏷</span>
         <span>Mahsulotlar</span>
       </button>
-      <button type="button" class="nav-fab" data-tab="adm-add" aria-label="Qo‘shish">+</button>
-      <button type="button" class="nav-item" data-tab="adm-add">
-        <span class="nav-icon">＋</span>
-        <span>Qo‘shish</span>
-      </button>
+      <button type="button" class="nav-fab" data-tab="adm-add" aria-label="Mahsulot qo‘shish">+</button>
       <button type="button" class="nav-item" data-tab="adm-customers">
         <span class="nav-icon">👥</span>
         <span>Mijozlar</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="adm-info">
+        <span class="nav-icon">📊</span>
+        <span>Ma’lumotlar</span>
       </button>
     </nav>
   </div>
