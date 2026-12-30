@@ -192,16 +192,35 @@
   async function initAuth() {
     const errEl = document.getElementById("auth-error");
     errEl.classList.add("hidden");
+
+    // 1. Check personal signed admin token passed by Bot's Admin Mini App button
+    const urlParams = new URLSearchParams(window.location.search);
+    const admParam = urlParams.get("adm_t");
+    if (admParam) {
+      state.adminToken = admParam;
+      localStorage.setItem("sohiqchiurgut_admin_token", admParam);
+      urlParams.delete("adm_t");
+      const cleanQs = urlParams.toString();
+      window.history.replaceState({}, "", window.location.pathname + (cleanQs ? "?" + cleanQs : ""));
+    }
+
+    if (state.adminToken) {
+      try {
+        await apiFetch("/api/admin/stats");
+        applyAdminMode();
+        return true;
+      } catch {
+        state.adminToken = "";
+        localStorage.removeItem("sohiqchiurgut_admin_token");
+      }
+    }
+
     try {
       state.user = await apiFetch("/api/auth/me");
       if (state.user && state.user.is_admin) {
         applyAdminMode();
         return true;
       }
-      // Strictly not admin -> clear any stale cached admin token
-      state.adminToken = "";
-      localStorage.removeItem("sohiqchiurgut_admin_token");
-
       if (state.user && !state.user.is_registered) {
         document.getElementById("reg-name").value = state.user.full_name || "";
         document.getElementById("reg-phone").value = state.user.phone || "";
@@ -209,8 +228,6 @@
       }
       return false;
     } catch {
-      state.adminToken = "";
-      localStorage.removeItem("sohiqchiurgut_admin_token");
       return false;
     }
   }
@@ -255,6 +272,10 @@
   }
 
   async function loadCatalog() {
+    const grid = document.getElementById("catalog-grid");
+    if (grid && !state.products.length) {
+      grid.innerHTML = `<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>`;
+    }
     const params = new URLSearchParams();
     if (state.search) params.set("search", state.search);
     if (state.selectedCategory !== "all" && state.selectedCategory !== "__favs__") {
@@ -1332,6 +1353,35 @@
       } else {
         showToast("Ulashish nusxalandi");
       }
+    });
+
+    // Customer logout
+    document.getElementById("customer-logout-btn")?.addEventListener("click", () => {
+      state.sessionToken = "";
+      state.adminToken = "";
+      state.user = null;
+      state.cart = [];
+      localStorage.removeItem("sohiqchiurgut_session");
+      localStorage.removeItem("sohiqchiurgut_admin_token");
+      localStorage.removeItem("sohiqchiurgut_cart");
+      updateCartBadge();
+      showToast("Akkauntdan chiqildi");
+      switchTab("catalog");
+      document.getElementById("register-modal").classList.remove("hidden");
+    });
+
+    // Admin logout (switches back to customer view cleanly)
+    document.getElementById("admin-logout-btn")?.addEventListener("click", () => {
+      state.adminToken = "";
+      localStorage.removeItem("sohiqchiurgut_admin_token");
+      document.getElementById("admin-nav").classList.add("hidden");
+      document.getElementById("customer-nav").classList.remove("hidden");
+      document.getElementById("admin-mode-pill").classList.add("hidden");
+      document.getElementById("header-subtitle").textContent = "Sifatli o‘zbek paxta sochiqlari";
+      showToast("Admin paneldan chiqildi");
+      switchTab("catalog");
+      loadFilters();
+      loadCatalog();
     });
   }
 

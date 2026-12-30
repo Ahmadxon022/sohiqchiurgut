@@ -101,6 +101,11 @@
           </label>
           <button type="submit" class="btn btn-primary btn-block">Profilni saqlash</button>
         </form>
+        <div class="card" style="margin-top:12px;">
+          <button type="button" id="customer-logout-btn" class="btn btn-danger btn-block">
+            🚪 Akkauntdan chiqish
+          </button>
+        </div>
       </section>
 
       <!-- ==================== ADMIN VIEWS (ONLY FOR ADMINS) ==================== -->
@@ -181,7 +186,10 @@
       <section id="view-adm-customers" class="view">
         <div class="section-header-row">
           <h2 class="section-title">Mijozlar va Profil</h2>
-          <button type="button" id="admin-refresh-customers" class="btn btn-ghost btn-sm">Yangilash</button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="admin-refresh-customers" class="btn btn-ghost btn-sm">Yangilash</button>
+            <button type="button" id="admin-logout-btn" class="btn btn-danger btn-sm">🚪 Chiqish</button>
+          </div>
         </div>
 
         <form id="admin-card-form" class="card form-card" style="margin-bottom:14px;">

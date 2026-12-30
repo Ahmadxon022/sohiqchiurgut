@@ -76,6 +76,24 @@ def _resolve_image_path(image_url: str | None) -> Path | None:
     return candidate if candidate.exists() and candidate.is_file() else None
 
 
+def _make_admin_webapp_url(webapp_url: str, telegram_id: int | None) -> str:
+    if not webapp_url.startswith("https://") or not telegram_id:
+        return webapp_url
+    try:
+        from app.auth import create_signed_token
+
+        settings = get_settings()
+        with SessionLocal() as db:
+            u = db.scalar(select(User).where(User.telegram_id == telegram_id))
+            if u is None:
+                return webapp_url
+            token = create_signed_token({"role": UserRole.ADMIN.value, "uid": u.id}, settings)
+        sep = "&" if "?" in webapp_url else "?"
+        return f"{webapp_url}{sep}adm_t={token}"
+    except Exception:
+        return webapp_url
+
+
 # ---------- Keyboards (Strict Customer vs Admin Separation) ----------
 def build_customer_reply_kb(webapp_url: str) -> ReplyKeyboardMarkup:
     rows = []
@@ -93,19 +111,17 @@ def build_customer_reply_kb(webapp_url: str) -> ReplyKeyboardMarkup:
                 KeyboardButton(text="📝 Ro‘yxatdan o‘tish"),
                 KeyboardButton(text="📦 Buyurtmalarim"),
             ],
-            [
-                KeyboardButton(text="🔐 Admin Panel"),
-            ],
         ]
     )
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=True)
 
 
-def build_admin_reply_kb(webapp_url: str) -> ReplyKeyboardMarkup:
+def build_admin_reply_kb(webapp_url: str, telegram_id: int | None = None) -> ReplyKeyboardMarkup:
     rows = []
     if webapp_url.startswith("https://"):
+        admin_url = _make_admin_webapp_url(webapp_url, telegram_id)
         rows.append(
-            [KeyboardButton(text="⚙️ Mini App Admin", web_app=WebAppInfo(url=webapp_url))]
+            [KeyboardButton(text="⚙️ Mini App Admin", web_app=WebAppInfo(url=admin_url))]
         )
     rows.extend(
         [
@@ -125,14 +141,15 @@ def build_admin_reply_kb(webapp_url: str) -> ReplyKeyboardMarkup:
 def build_user_reply_kb(telegram_id: int) -> ReplyKeyboardMarkup:
     url = get_settings().webapp_url
     if _is_user_admin(telegram_id):
-        return build_admin_reply_kb(url)
+        return build_admin_reply_kb(url, telegram_id)
     return build_customer_reply_kb(url)
 
 
-def build_webapp_inline_kb(webapp_url: str, is_admin: bool = False) -> InlineKeyboardMarkup:
+def build_webapp_inline_kb(webapp_url: str, is_admin: bool = False, telegram_id: int | None = None) -> InlineKeyboardMarkup:
     label = "⚙️ Admin Panel (Mini App)" if is_admin else "🛍 Katalog va Buyurtma (Mini App)"
+    target_url = _make_admin_webapp_url(webapp_url, telegram_id) if is_admin else webapp_url
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=label, web_app=WebAppInfo(url=webapp_url))]]
+        inline_keyboard=[[InlineKeyboardButton(text=label, web_app=WebAppInfo(url=target_url))]]
     )
 
 
@@ -236,10 +253,13 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
             "buyurtmalar, mahsulotlar, mijozlar va statistikani boshqarishingiz mumkin."
         )
         if is_https:
-            await message.answer(text, reply_markup=build_webapp_inline_kb(settings.webapp_url, is_admin=True))
+            await message.answer(
+                text,
+                reply_markup=build_webapp_inline_kb(settings.webapp_url, is_admin=True, telegram_id=tg_user.id),
+            )
         else:
             await message.answer(text)
-        await message.answer("Admin menyusi:", reply_markup=build_admin_reply_kb(settings.webapp_url))
+        await message.answer("Admin menyusi:", reply_markup=build_admin_reply_kb(settings.webapp_url, tg_user.id))
     else:
         text = (
             f"Assalomu alaykum, <b>{html.escape(full_name)}</b>! 👋\n\n"

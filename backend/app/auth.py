@@ -49,13 +49,19 @@ def verify_signed_token(token: str, settings: Settings) -> Optional[Dict[str, An
     return data
 
 
+import logging
+
+logger = logging.getLogger(__name__)
+
+
 def verify_telegram_init_data(init_data: str, bot_token: str, max_age_seconds: int = 86400) -> Dict[str, Any]:
     if not init_data:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Telegram initData yuborilmadi.",
         )
-    if not bot_token:
+    token = (bot_token or "").strip()
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Serverda BOT_TOKEN sozlanmagan.",
@@ -70,10 +76,11 @@ def verify_telegram_init_data(init_data: str, bot_token: str, max_age_seconds: i
         )
 
     data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
-    secret_key = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
+    secret_key = hmac.new(b"WebAppData", token.encode("utf-8"), hashlib.sha256).digest()
     computed_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
 
     if not hmac.compare_digest(computed_hash, received_hash):
+        logger.warning("initData HMAC mismatch (received prefix=%s)", received_hash[:8])
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Telegram initData imzosi noto'g'ri.",
@@ -84,6 +91,7 @@ def verify_telegram_init_data(init_data: str, bot_token: str, max_age_seconds: i
         try:
             auth_date = int(auth_date_raw)
             if time.time() - auth_date > max_age_seconds:
+                logger.warning("initData expired: auth_date=%s", auth_date)
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Telegram sessiya muddati tugagan. Mini App ni qayta oching.",
@@ -134,10 +142,12 @@ def _upsert_user(db: Session, tg_user: Dict[str, Any], settings: Settings) -> Us
     first_name = (tg_user.get("first_name") or "").strip()
     last_name = (tg_user.get("last_name") or "").strip()
     tg_full_name = f"{first_name} {last_name}".strip() or f"User {telegram_id}"
-    is_admin = is_whitelisted_admin(telegram_id, username, settings)
-    role = UserRole.ADMIN.value if is_admin else UserRole.CUSTOMER.value
 
     user = db.scalar(select(User).where(User.telegram_id == telegram_id))
+    effective_username = username if username else (user.username if user else None)
+    is_admin = is_whitelisted_admin(telegram_id, effective_username, settings)
+    role = UserRole.ADMIN.value if is_admin else UserRole.CUSTOMER.value
+
     if user is None:
         user = User(
             telegram_id=telegram_id,
@@ -151,7 +161,7 @@ def _upsert_user(db: Session, tg_user: Dict[str, Any], settings: Settings) -> Us
         db.refresh(user)
     else:
         changed = False
-        if user.username != username:
+        if username and user.username != username:
             user.username = username
             changed = True
         if user.role != role:
