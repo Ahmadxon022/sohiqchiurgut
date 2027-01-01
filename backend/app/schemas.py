@@ -65,6 +65,7 @@ class ProductOut(BaseModel):
     image_url: Optional[str] = None
     images: List[str] = Field(default_factory=list)
     is_active: bool
+    low_stock_threshold: Optional[int] = None
     created_at: datetime
     variants: List[ProductVariantOut] = Field(default_factory=list)
 

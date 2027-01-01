@@ -81,3 +81,8 @@ def init_db() -> None:
         if "stock" not in vcols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE product_variants ADD COLUMN stock INTEGER"))
+    if "products" in inspector.get_table_names():
+        pcols = {c["name"] for c in inspector.get_columns("products")}
+        if "low_stock_threshold" not in pcols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE products ADD COLUMN low_stock_threshold INTEGER"))

@@ -14,11 +14,13 @@ from app.models import AuditLog, BotChannel, Order, OrderStatus, Product, Produc
 from app.schemas import AdminCustomerOut, AdminStatsOut, AuditLogOut, OrderOut, OrderStatusUpdateIn, ProductOut
 from app.uploads import remove_uploaded_image, save_product_image
 from bot.notifications import (
+    announce_restock_to_channels,
     broadcast_new_product_to_channels,
     notify_customer_order_note,
     notify_customer_order_status,
     notify_users_product_restocked,
     send_direct_message_to_customer,
+    update_product_channel_posts,
 )
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -312,6 +314,7 @@ async def admin_create_product(
     category: str = Form(default="Sochiqlar", max_length=80),
     variants: str = Form(...),
     is_active: bool = Form(default=True),
+    low_stock_threshold: Optional[str] = Form(default=None),
     image: Optional[UploadFile] = File(default=None),
     images: List[UploadFile] = File(default=[]),
     _: Optional[User] = Depends(require_admin),
@@ -321,6 +324,16 @@ async def admin_create_product(
     from app.models import ProductImage
 
     parsed_variants = _parse_variants(variants)
+    threshold_val: Optional[int] = None
+    if low_stock_threshold is not None and str(low_stock_threshold).strip() != "":
+        try:
+            threshold_val = max(0, int(str(low_stock_threshold).strip()))
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Kam qolish limiti butun son bo'lishi kerak.",
+            )
+
     all_files = [f for f in images if f and f.filename]
     if image is not None and image.filename and not all_files:
         all_files = [image]
@@ -340,6 +353,7 @@ async def admin_create_product(
         category=category.strip() or "Sochiqlar",
         image_url=saved_urls[0] if saved_urls else None,
         is_active=is_active,
+        low_stock_threshold=threshold_val,
         variants=[ProductVariant(**v) for v in parsed_variants],
         image_rows=[ProductImage(image_url=u, sort_order=i) for i, u in enumerate(saved_urls)],
     )
@@ -372,11 +386,13 @@ async def admin_create_product(
 @router.put("/products/{product_id}", response_model=ProductOut)
 async def admin_update_product(
     product_id: int,
+    background_tasks: BackgroundTasks,
     name: Optional[str] = Form(default=None, max_length=180),
     description: Optional[str] = Form(default=None, max_length=2000),
     category: Optional[str] = Form(default=None, max_length=80),
     variants: Optional[str] = Form(default=None),
     is_active: Optional[bool] = Form(default=None),
+    low_stock_threshold: Optional[str] = Form(default=None),
     image: Optional[UploadFile] = File(default=None),
     images: List[UploadFile] = File(default=[]),
     _: Optional[User] = Depends(require_admin),
@@ -401,6 +417,18 @@ async def admin_update_product(
         product.category = category.strip()
     if is_active is not None:
         product.is_active = is_active
+    if low_stock_threshold is not None:
+        cleaned = str(low_stock_threshold).strip()
+        if cleaned == "":
+            product.low_stock_threshold = None
+        else:
+            try:
+                product.low_stock_threshold = max(0, int(cleaned))
+            except ValueError:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Kam qolish limiti butun son bo'lishi kerak.",
+                )
 
     all_files = [f for f in images if f and f.filename]
     if image is not None and image.filename and not all_files:
@@ -433,6 +461,7 @@ async def admin_update_product(
 
     db.commit()
     db.refresh(product)
+    background_tasks.add_task(update_product_channel_posts, product.id)
     return db.scalar(
         select(Product)
         .options(selectinload(Product.variants), selectinload(Product.image_rows))
@@ -813,6 +842,7 @@ class RestockItemIn(BaseModel):
 
 class ProductRestockIn(BaseModel):
     items: List[RestockItemIn] = Field(..., min_length=1)
+    notify_channels: bool = False
 
 
 @router.post("/products/{product_id}/restock", response_model=ProductOut)
@@ -823,6 +853,8 @@ def admin_restock_product(
     admin_user: Optional[User] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Product:
+    import html as _html
+
     product = db.scalar(
         select(Product)
         .options(selectinload(Product.variants), selectinload(Product.image_rows))
@@ -833,6 +865,7 @@ def admin_restock_product(
 
     variants_by_id = {v.id: v for v in product.variants}
     changes: List[str] = []
+    channel_lines: List[str] = []
     for entry in payload.items:
         if entry.add_qty <= 0:
             continue
@@ -843,6 +876,9 @@ def admin_restock_product(
         variant.stock = prev + entry.add_qty
         db.add(variant)
         changes.append(f"{variant.size}: +{entry.add_qty} (jami {variant.stock})")
+        channel_lines.append(
+            f"• <b>{_html.escape(variant.size)}</b>: +{entry.add_qty} dona (hozir <b>{variant.stock} dona</b>)"
+        )
 
     if not changes:
         raise HTTPException(
@@ -859,6 +895,14 @@ def admin_restock_product(
     )
     db.commit()
     background_tasks.add_task(notify_users_product_restocked, product.id, product.name, summary)
+    background_tasks.add_task(update_product_channel_posts, product.id)
+    if payload.notify_channels and channel_lines:
+        background_tasks.add_task(
+            announce_restock_to_channels,
+            product.id,
+            product.name,
+            channel_lines,
+        )
     return db.scalar(
         select(Product)
         .options(selectinload(Product.variants), selectinload(Product.image_rows))

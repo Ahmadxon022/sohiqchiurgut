@@ -163,11 +163,38 @@ async def push_admin_keyboard_to_user(admin_telegram_id: int) -> None:
         logger.warning("Admin tugmalarini (%s) yuborib bo'lmadi: %s", admin_telegram_id, exc)
 
 
+def _build_product_channel_caption(product_data: Dict[str, Any], bot_username: str) -> str:
+    """Build channel post caption WITHOUT low_stock_threshold (admin-only secret limit)."""
+    variant_lines = []
+    for v in product_data.get("variants") or []:
+        stock = v.get("stock")
+        if stock is None:
+            stock_txt = ""
+        elif int(stock) <= 0:
+            stock_txt = " — ❌ Qolmagan"
+        else:
+            stock_txt = f" — 📦 {int(stock)} dona"
+        variant_lines.append(
+            f"• <b>{html.escape(str(v['size']))}</b>: <b>{format_uzs(int(v['price']))}</b>{stock_txt}"
+        )
+
+    desc = html.escape(str(product_data.get("description") or "").strip())
+    desc_block = f"\n📝 {desc}\n" if desc else "\n"
+    return (
+        f"🆕 <b>{html.escape(str(product_data['name']))}</b>\n"
+        f"🏷 {html.escape(str(product_data.get('category') or 'Sochiqlar'))}\n"
+        f"{desc_block}\n"
+        f"<b>Razmer va narxlar:</b>\n"
+        + "\n".join(variant_lines)
+        + f"\n\n🛍 Buyurtma berish: @{bot_username}"
+    )
+
+
 async def broadcast_new_product_to_channels(product_data: Dict[str, Any]) -> None:
     """Send newly created product photos, details, stock, and bot link to all active channels where the bot is admin."""
     from pathlib import Path
     from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
-    from app.models import BotChannel, StoredFile
+    from app.models import BotChannel, ChannelPost, StoredFile
 
     bot = get_bot()
     if bot is None:
@@ -199,31 +226,16 @@ async def broadcast_new_product_to_channels(product_data: Dict[str, Any]) -> Non
                 if sf is not None and sf.data:
                     media_items.append((fname, sf.data))
 
-    variant_lines = []
-    for v in product_data.get("variants") or []:
-        stock = v.get("stock")
-        stock_txt = f" — 📦 {stock} dona" if stock is not None else ""
-        variant_lines.append(
-            f"• <b>{html.escape(str(v['size']))}</b>: <b>{format_uzs(int(v['price']))}</b>{stock_txt}"
-        )
-
-    desc = html.escape(str(product_data.get("description") or "").strip())
-    desc_block = f"\n📝 {desc}\n" if desc else "\n"
-    caption = (
-        f"🆕 <b>{html.escape(str(product_data['name']))}</b>\n"
-        f"🏷 {html.escape(str(product_data.get('category') or 'Sochiqlar'))}\n"
-        f"{desc_block}\n"
-        f"<b>Razmer va narxlar:</b>\n"
-        + "\n".join(variant_lines)
-        + f"\n\n🛍 Buyurtma berish: @{bot_username}"
-    )
-
+    caption = _build_product_channel_caption(product_data, bot_username)
     kb = InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text="🛍 Buyurtma berish", url=bot_link)]]
     )
+    prod_id = product_data.get("id")
 
     for ch in channels:
         try:
+            sent_msg_id = None
+            has_photo = False
             if len(media_items) >= 2:
                 group = [
                     InputMediaPhoto(
@@ -232,7 +244,10 @@ async def broadcast_new_product_to_channels(product_data: Dict[str, Any]) -> Non
                     )
                     for idx, (fname, raw) in enumerate(media_items)
                 ]
-                await bot.send_media_group(chat_id=ch.chat_id, media=group)
+                msgs = await bot.send_media_group(chat_id=ch.chat_id, media=group)
+                if msgs:
+                    sent_msg_id = msgs[0].message_id
+                    has_photo = True
                 await bot.send_message(
                     chat_id=ch.chat_id,
                     text=f"👆 <b>{html.escape(str(product_data['name']))}</b> — buyurtma uchun tugmani bosing:",
@@ -240,20 +255,162 @@ async def broadcast_new_product_to_channels(product_data: Dict[str, Any]) -> Non
                 )
             elif len(media_items) == 1:
                 fname, raw = media_items[0]
-                await bot.send_photo(
+                msg = await bot.send_photo(
                     chat_id=ch.chat_id,
                     photo=BufferedInputFile(raw, filename=fname),
                     caption=caption,
                     reply_markup=kb,
                 )
+                sent_msg_id = msg.message_id
+                has_photo = True
             else:
-                await bot.send_message(
+                msg = await bot.send_message(
                     chat_id=ch.chat_id,
                     text=caption,
                     reply_markup=kb,
                 )
+                sent_msg_id = msg.message_id
+                has_photo = False
+
+            if prod_id and sent_msg_id:
+                with SessionLocal() as db:
+                    db.add(
+                        ChannelPost(
+                            product_id=int(prod_id),
+                            chat_id=ch.chat_id,
+                            message_id=int(sent_msg_id),
+                            has_photo=has_photo,
+                        )
+                    )
+                    db.commit()
         except Exception as exc:
             logger.warning("Kanalga (%s) mahsulot yuborib bo'lmadi: %s", ch.chat_id, exc)
+
+
+async def update_product_channel_posts(product_id: int) -> None:
+    """Edit existing channel posts for a product so stock counts stay synced with bot orders & restocks."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    from sqlalchemy.orm import selectinload
+    from app.models import ChannelPost, Product
+
+    bot = get_bot()
+    if bot is None:
+        return
+
+    settings = get_settings()
+    bot_username = (settings.bot_username or "Sochiqchiurgutbot").lstrip("@")
+    bot_link = f"https://t.me/{bot_username}"
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="🛍 Buyurtma berish", url=bot_link)]]
+    )
+
+    with SessionLocal() as db:
+        posts = list(
+            db.scalars(select(ChannelPost).where(ChannelPost.product_id == product_id)).all()
+        )
+        if not posts:
+            return
+        product = db.scalar(
+            select(Product)
+            .options(selectinload(Product.variants))
+            .where(Product.id == product_id)
+        )
+        if product is None:
+            return
+        product_data = {
+            "id": product.id,
+            "name": product.name,
+            "category": product.category,
+            "description": product.description,
+            "variants": [
+                {"size": v.size, "price": v.price, "stock": v.stock}
+                for v in product.variants
+            ],
+        }
+
+    caption = _build_product_channel_caption(product_data, bot_username)
+    for post in posts:
+        try:
+            if post.has_photo:
+                await bot.edit_message_caption(
+                    chat_id=post.chat_id,
+                    message_id=post.message_id,
+                    caption=caption,
+                    reply_markup=kb,
+                )
+            else:
+                await bot.edit_message_text(
+                    chat_id=post.chat_id,
+                    message_id=post.message_id,
+                    text=caption,
+                    reply_markup=kb,
+                )
+        except Exception as exc:
+            # Ignore "message is not modified" or deleted channel posts
+            if "message is not modified" not in str(exc).lower():
+                logger.warning(
+                    "Kanal postini tahrirlab bo'lmadi (chat=%s, msg=%s): %s",
+                    post.chat_id,
+                    post.message_id,
+                    exc,
+                )
+
+
+async def announce_restock_to_channels(
+    product_id: int,
+    product_name: str,
+    restocked_lines: list[str],
+) -> None:
+    """Reply to the original channel post announcing that previously out-of-stock sizes are back in stock."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    from app.models import BotChannel, ChannelPost
+
+    bot = get_bot()
+    if bot is None:
+        return
+
+    settings = get_settings()
+    bot_username = (settings.bot_username or "Sochiqchiurgutbot").lstrip("@")
+    bot_link = f"https://t.me/{bot_username}"
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="🛍 Buyurtma berish", url=bot_link)]]
+    )
+
+    text = (
+        f"✅ <b>Qayta keldi!</b>\n\n"
+        f"🧺 <b>{html.escape(product_name)}</b> — avval qolmagan edi, endi buyurtma berishingiz mumkin:\n\n"
+        + "\n".join(restocked_lines)
+        + f"\n\n🛍 Buyurtma berish: @{bot_username}"
+    )
+
+    with SessionLocal() as db:
+        posts = list(
+            db.scalars(
+                select(ChannelPost)
+                .where(ChannelPost.product_id == product_id)
+                .order_by(ChannelPost.created_at.desc())
+            ).all()
+        )
+        # Keep latest post per channel
+        latest_by_chat: dict[int, ChannelPost] = {}
+        for p in posts:
+            if p.chat_id not in latest_by_chat:
+                latest_by_chat[p.chat_id] = p
+        active_channels = list(
+            db.scalars(select(BotChannel).where(BotChannel.is_active.is_(True))).all()
+        )
+
+    for ch in active_channels:
+        prev_post = latest_by_chat.get(ch.chat_id)
+        try:
+            await bot.send_message(
+                chat_id=ch.chat_id,
+                text=text,
+                reply_to_message_id=prev_post.message_id if prev_post else None,
+                reply_markup=kb,
+            )
+        except Exception as exc:
+            logger.warning("Restock e'loni kanalga (%s) yuborilmadi: %s", ch.chat_id, exc)
 
 
 async def notify_low_stock_to_admins(product_name: str, size: str, remaining: int) -> None:

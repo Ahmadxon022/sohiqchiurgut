@@ -946,6 +946,8 @@
     document.getElementById("prod-category").value = "Sochiqlar";
     document.getElementById("prod-desc").value = "";
     document.getElementById("prod-image").value = "";
+    const lowEl = document.getElementById("prod-low-stock");
+    if (lowEl) lowEl.value = "";
     document.getElementById("prod-cancel-edit").classList.add("hidden");
     const statusBox = document.getElementById("prod-form-status");
     if (statusBox) {
@@ -985,7 +987,7 @@
       return true;
     });
 
-    const outItems = filtered.filter((p) => isProductOutOfStock(p));
+    const outItems = filtered.filter((p) => hasAnyOutVariant(p));
     const inItems = filtered.filter((p) => !isProductOutOfStock(p));
 
     if (countEl) countEl.textContent = String(all.length);
@@ -1019,8 +1021,17 @@
         const imgs = p.images && p.images.length ? p.images : p.image_url ? [p.image_url] : [];
         const src = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
         const prodOut = isProductOutOfStock(p);
-        const lowVar = !prodOut && (p.variants || []).some((v) => v.stock !== null && v.stock !== undefined && Number(v.stock) > 0 && Number(v.stock) < 5);
-        const showKeldi = prodOut || hasAnyOutVariant(p) || lowVar;
+        const anyOut = hasAnyOutVariant(p);
+        const outSizes = (p.variants || [])
+          .filter((v) => v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0)
+          .map((v) => v.size);
+        const threshold = p.low_stock_threshold !== null && p.low_stock_threshold !== undefined
+          ? Number(p.low_stock_threshold)
+          : 5;
+        const lowVar = !prodOut && threshold > 0 && (p.variants || []).some(
+          (v) => v.stock !== null && v.stock !== undefined && Number(v.stock) > 0 && Number(v.stock) < threshold
+        );
+        const showKeldi = anyOut || lowVar;
         const varsHtml = (p.variants || [])
           .map((v) => {
             const st =
@@ -1028,25 +1039,29 @@
                 ? ""
                 : v.stock <= 0
                   ? ` (<span style="color:#f87171;font-weight:700;">0 dona</span>)`
-                  : v.stock < 5
+                  : threshold > 0 && v.stock < threshold
                     ? ` (<span style="color:#fbbf24;font-weight:700;">⚠️ ${v.stock} dona</span>)`
                     : ` (${v.stock} dona)`;
             return `${escapeHtml(v.size)}: ${formatUZS(v.price)}${st}`;
           })
           .join(" | ");
+        const missingLine = anyOut
+          ? `<div style="color:#fca5a5;font-size:11px;font-weight:700;margin-top:2px;">❌ Qolmagan: ${escapeHtml(outSizes.join(", "))}</div>`
+          : "";
         return `
-          <div class="admin-product-item ${p.is_active ? "" : "inactive"} ${prodOut ? "out-of-stock" : ""}">
+          <div class="admin-product-item ${p.is_active ? "" : "inactive"} ${anyOut ? "out-of-stock" : ""}">
             <div style="display:flex;gap:10px;align-items:center;flex:1;min-width:0;">
               <img src="${src}" alt="${escapeHtml(p.name)}" data-open-admin-prod="${p.id}"
                 onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"
                 style="width:56px;height:56px;object-fit:cover;border-radius:10px;flex-shrink:0;cursor:zoom-in;" />
               <div style="min-width:0;">
-                <strong data-open-admin-prod="${p.id}" style="cursor:pointer;${prodOut ? "color:#fca5a5;" : ""}">${escapeHtml(p.name)}</strong>
-                ${prodOut ? ` <span class="status-badge status-rejected" style="font-size:10px;padding:1px 6px;">Qolmagan</span>` : lowVar ? ` <span class="status-badge status-pending_review" style="font-size:10px;padding:1px 6px;">⚠️ Kam qoldi</span>` : ""}
+                <strong data-open-admin-prod="${p.id}" style="cursor:pointer;${anyOut ? "color:#fca5a5;" : ""}">${escapeHtml(p.name)}</strong>
+                ${prodOut ? ` <span class="status-badge status-rejected" style="font-size:10px;padding:1px 6px;">Qolmagan</span>` : anyOut ? ` <span class="status-badge status-rejected" style="font-size:10px;padding:1px 6px;">Ba’zi razmer yo‘q</span>` : lowVar ? ` <span class="status-badge status-pending_review" style="font-size:10px;padding:1px 6px;">⚠️ Kam qoldi</span>` : ""}
                 <div class="cart-item-meta">
                   ${escapeHtml(p.category)} · ${p.is_active ? "Faol" : "Nofaol"}${imgs.length > 1 ? ` · 🖼 ${imgs.length}` : ""}<br/>
                   ${varsHtml}
                 </div>
+                ${missingLine}
               </div>
             </div>
             <div class="order-actions" style="flex-direction:column;align-items:stretch;">
@@ -1410,6 +1425,7 @@
       fd.append("name", nameVal);
       fd.append("category", document.getElementById("prod-category").value.trim() || "Sochiqlar");
       fd.append("description", document.getElementById("prod-desc").value.trim());
+      fd.append("low_stock_threshold", (document.getElementById("prod-low-stock")?.value || "").trim());
       fd.append("variants", JSON.stringify(variants));
       if (imgInput.files && imgInput.files.length) {
         Array.from(imgInput.files).slice(0, 5).forEach((f) => fd.append("images", f));
@@ -1471,6 +1487,8 @@
         document.getElementById("prod-name").value = prod.name;
         document.getElementById("prod-category").value = prod.category;
         document.getElementById("prod-desc").value = prod.description || "";
+        const lowEl = document.getElementById("prod-low-stock");
+        if (lowEl) lowEl.value = prod.low_stock_threshold === null || prod.low_stock_threshold === undefined ? "" : String(prod.low_stock_threshold);
         document.getElementById("prod-image").value = "";
         document.getElementById("prod-cancel-edit").classList.remove("hidden");
 
@@ -1553,13 +1571,47 @@
       }
     });
 
-    // Restock (Keldi) modal
+    // Restock (Keldi) modal -> asks "Kanalga xabar berilsinmi? Ha / Yo'q"
+    let pendingRestock = null;
     const closeRestockModal = () => {
       document.getElementById("restock-modal")?.classList.add("hidden");
     };
+    const closeRestockConfirmModal = () => {
+      pendingRestock = null;
+      document.getElementById("restock-confirm-modal")?.classList.add("hidden");
+    };
+    const executeRestock = async (notifyChannels) => {
+      if (!pendingRestock) return;
+      const { prodId, items } = pendingRestock;
+      const yesBtn = document.getElementById("rc-yes-btn");
+      const noBtn = document.getElementById("rc-no-btn");
+      if (yesBtn) yesBtn.disabled = true;
+      if (noBtn) noBtn.disabled = true;
+      try {
+        await apiFetch(`/api/admin/products/${prodId}/restock`, {
+          method: "POST",
+          body: JSON.stringify({ items, notify_channels: notifyChannels }),
+        });
+        closeRestockConfirmModal();
+        closeRestockModal();
+        const msg = notifyChannels
+          ? "✅ Mahsulot soni yangilandi va kanalga xabar yuborildi!"
+          : "✅ Mahsulot soni yangilandi!";
+        showToast(msg);
+        if (tg && typeof tg.showAlert === "function") tg.showAlert(msg);
+        await loadAdminProducts();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (yesBtn) yesBtn.disabled = false;
+        if (noBtn) noBtn.disabled = false;
+      }
+    };
     document.getElementById("close-restock-btn")?.addEventListener("click", closeRestockModal);
     document.getElementById("cancel-restock-btn")?.addEventListener("click", closeRestockModal);
-    document.getElementById("restock-form")?.addEventListener("submit", async (e) => {
+    document.getElementById("rc-yes-btn")?.addEventListener("click", () => executeRestock(true));
+    document.getElementById("rc-no-btn")?.addEventListener("click", () => executeRestock(false));
+    document.getElementById("restock-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const prodId = Number(document.getElementById("restock-prod-id").value);
       const items = Array.from(document.querySelectorAll("#restock-variants-list .restock-row"))
@@ -1572,29 +1624,9 @@
         showToast("Kamida bitta razmer uchun kelgan sonni kiriting.");
         return;
       }
-      const btn = document.getElementById("restock-submit-btn");
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "Saqlanmoqda...";
-      }
-      try {
-        await apiFetch(`/api/admin/products/${prodId}/restock`, {
-          method: "POST",
-          body: JSON.stringify({ items }),
-        });
-        closeRestockModal();
-        const msg = "✅ Mahsulot soni yangilandi!";
-        showToast(msg);
-        if (tg && typeof tg.showAlert === "function") tg.showAlert(msg);
-        await loadAdminProducts();
-      } catch (err) {
-        showToast(err.message);
-      } finally {
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = "Saqlash";
-        }
-      }
+      pendingRestock = { prodId, items };
+      closeRestockModal();
+      document.getElementById("restock-confirm-modal")?.classList.remove("hidden");
     });
 
     // Customer profile save

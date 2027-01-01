@@ -93,6 +93,7 @@ def create_order(
     order_items: List[OrderItem] = []
     total_amount = 0
     low_stock_alerts: List[tuple[str, str, int]] = []
+    updated_product_ids: set[int] = set()
 
     for item in payload.items:
         product = db.scalar(
@@ -130,7 +131,9 @@ def create_order(
                 )
             variant.stock -= item.quantity
             db.add(variant)
-            if variant.stock < 5:
+            updated_product_ids.add(product.id)
+            threshold = product.low_stock_threshold if product.low_stock_threshold is not None else 5
+            if variant.stock == 0 or (threshold > 0 and variant.stock < threshold):
                 low_stock_alerts.append((product.name, variant.size, variant.stock))
 
         subtotal = variant.price * item.quantity
@@ -204,5 +207,10 @@ def create_order(
 
         for p_name, v_size, rem in low_stock_alerts:
             background_tasks.add_task(notify_low_stock_to_admins, p_name, v_size, rem)
+    if updated_product_ids:
+        from bot.notifications import update_product_channel_posts
+
+        for pid in updated_product_ids:
+            background_tasks.add_task(update_product_channel_posts, pid)
 
     return order

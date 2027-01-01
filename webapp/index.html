@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=12" />
+  <link rel="stylesheet" href="/css/styles.css?v=13" />
 </head>
 <body>
   <div id="app">
@@ -233,6 +233,10 @@
             </div>
             <div id="variants-container" class="variants-list"></div>
           </div>
+          <label class="field">
+            <span>Kam qolish limiti (faqat admin uchun, kanalga ko‘rinmaydi)</span>
+            <input type="number" id="prod-low-stock" min="0" max="100000" placeholder="Masalan: 5 (bo‘sh qolsa 5)" />
+          </label>
           <div id="prod-form-status" class="alert alert-warning hidden"></div>
           <div class="form-actions">
             <button type="submit" id="prod-submit-btn" class="btn btn-primary btn-block">Saqlash</button>
@@ -583,6 +587,20 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=12"></script>
+  <!-- RESTOCK CHANNEL NOTIFICATION CONFIRM MODAL (Ha / Yo'q) -->
+  <div id="restock-confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rc-title">
+    <div class="modal-content">
+      <h2 id="rc-title" style="font-size:16px;margin-bottom:8px;">📢 Kanalga xabar berilsinmi?</h2>
+      <p style="font-size:14px;line-height:1.45;margin:0 0 14px;">
+        Bu mahsulot kelgani haqida ulangan kanallarga (avvalgi postga javoban) xabar yuborilsinmi?
+      </p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button type="button" id="rc-no-btn" class="btn btn-ghost">Yo‘q</button>
+        <button type="button" id="rc-yes-btn" class="btn btn-primary">Ha</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=13"></script>
 </body>
 </html>
