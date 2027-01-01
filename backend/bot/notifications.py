@@ -517,3 +517,43 @@ async def notify_customer_order_edited(
         await bot.send_message(chat_id=customer_telegram_id, text=text)
     except Exception as exc:
         logger.warning("Buyurtma tahriri xabari (%s) yuborilmadi: %s", customer_telegram_id, exc)
+
+
+async def send_daily_pdf_report_to_admins() -> int:
+    """Generate today's structured PDF report and send it to every admin via Telegram."""
+    from datetime import datetime, timedelta, timezone
+    from aiogram.types import BufferedInputFile
+    from app.pdf_reports import generate_daily_report_pdf
+
+    bot = get_bot()
+    if bot is None:
+        return 0
+    admin_ids = _get_all_admin_telegram_ids()
+    if not admin_ids:
+        return 0
+
+    try:
+        with SessionLocal() as db:
+            pdf_bytes = generate_daily_report_pdf(db)
+    except Exception as exc:
+        logger.exception("Kunlik PDF hisobot yaratishda xato: %s", exc)
+        return 0
+
+    date_str = datetime.now(timezone(timedelta(hours=5))).strftime("%Y-%m-%d")
+    filename = f"Sochiqchi_Urgut_kunlik_{date_str}.pdf"
+    caption = (
+        f"📊 <b>Kunlik PDF hisobot ({date_str})</b>\n"
+        "Bugungi tushum, buyurtmalar, ombor qoldig‘i, mijozlar va harakatlar tarixi."
+    )
+    sent = 0
+    for admin_id in admin_ids:
+        try:
+            await bot.send_document(
+                chat_id=admin_id,
+                document=BufferedInputFile(pdf_bytes, filename=filename),
+                caption=caption,
+            )
+            sent += 1
+        except Exception as exc:
+            logger.warning("Kunlik PDF (%s) yuborilmadi: %s", admin_id, exc)
+    return sent

@@ -780,7 +780,7 @@
         const badgeHtml = isAdm
           ? `<span class="status-badge" style="background:rgba(251,191,36,0.16);color:#fbbf24;border:1px solid rgba(251,191,36,0.4);">👑 Admin</span>`
           : `<span class="status-badge ${c.is_registered ? "status-completed" : "status-pending_review"}">${c.is_registered ? "Mijoz" : "Yangi"}</span>`;
-        const msgPill = !isAdm && c.telegram_id > 0
+        const msgPill = c.telegram_id > 0
           ? `<button type="button" class="contact-pill" data-msg-user="${c.id}" data-msg-name="${escapeHtml(c.full_name || "Mijoz")}">✉️ Xabar</button>`
           : "";
         return `
@@ -2023,31 +2023,79 @@
       document.getElementById("sales-history-modal").classList.add("hidden");
     });
 
-    // Excel/CSV sales history export
-    document.getElementById("export-sales-btn")?.addEventListener("click", async () => {
-      const btn = document.getElementById("export-sales-btn");
+    // Structured PDF Report Downloader
+    async function downloadPdf(endpoint, filename, btn) {
       if (btn) btn.disabled = true;
       try {
         const headers = {};
         if (state.initData) headers["X-Telegram-Init-Data"] = state.initData;
         if (state.adminToken) headers["X-Admin-Token"] = state.adminToken;
         if (state.sessionToken) headers["X-Session-Token"] = state.sessionToken;
-        const resp = await fetch("/api/admin/sales-history/export", { headers });
-        if (!resp.ok) throw new Error("Hisobotni yuklab bo‘lmadi.");
+        const resp = await fetch(endpoint, { headers });
+        if (!resp.ok) throw new Error("PDF hisobotni yuklab bo‘lmadi.");
         const blob = await resp.blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = "sochiqchi_savdo_tarixi.csv";
+        a.download = filename;
         document.body.appendChild(a);
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
-        showToast("📥 Excel hisobot yuklab olindi!");
+        showToast("📄 PDF hisobot yuklab olindi!");
       } catch (err) {
         showToast(err.message);
       } finally {
         if (btn) btn.disabled = false;
+      }
+    }
+
+    document.getElementById("export-sales-btn")?.addEventListener("click", (e) => {
+      downloadPdf("/api/admin/reports/full-pdf", "sochiqchi_toliq_hisobot.pdf", e.currentTarget);
+    });
+    document.getElementById("export-orders-pdf-btn")?.addEventListener("click", (e) => {
+      downloadPdf("/api/admin/reports/orders-pdf", "sochiqchi_buyurtmalar.pdf", e.currentTarget);
+    });
+    document.getElementById("export-daily-pdf-btn")?.addEventListener("click", (e) => {
+      downloadPdf("/api/admin/reports/daily-pdf", "sochiqchi_kunlik_hisobot.pdf", e.currentTarget);
+    });
+    document.getElementById("export-full-pdf-btn")?.addEventListener("click", (e) => {
+      downloadPdf("/api/admin/reports/full-pdf", "sochiqchi_toliq_malumotlar.pdf", e.currentTarget);
+    });
+
+    // Broadcast message to ALL customers modal
+    const closeBcModal = () => document.getElementById("broadcast-modal")?.classList.add("hidden");
+    document.getElementById("open-broadcast-btn")?.addEventListener("click", () => {
+      document.getElementById("bc-text").value = "";
+      document.getElementById("broadcast-modal")?.classList.remove("hidden");
+    });
+    document.getElementById("close-bc-btn")?.addEventListener("click", closeBcModal);
+    document.getElementById("cancel-bc-btn")?.addEventListener("click", closeBcModal);
+    document.getElementById("broadcast-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = (document.getElementById("bc-text")?.value || "").trim();
+      if (!msg) return;
+      const btn = document.getElementById("bc-submit-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Yuborilmoqda...";
+      }
+      try {
+        const res = await apiFetch("/api/admin/customers/broadcast-message", {
+          method: "POST",
+          body: JSON.stringify({ message: msg }),
+        });
+        closeBcModal();
+        const info = `📢 Xabar ${res.sent || 0} ta foydalanuvchiga yuborildi!${res.failed ? ` (${res.failed} ta yetib bormadi)` : ""}`;
+        showToast(info);
+        if (tg && typeof tg.showAlert === "function") tg.showAlert(info);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Hammaga yuborish";
+        }
       }
     });
 

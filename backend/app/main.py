@@ -73,6 +73,29 @@ async def _keep_alive_loop(url: str) -> None:
         await asyncio.sleep(600)
 
 
+async def _daily_report_scheduler() -> None:
+    """Send structured daily PDF report to every admin each evening at 21:00 Asia/Tashkent (UTC+5)."""
+    from datetime import datetime, timedelta, timezone
+    from bot.notifications import send_daily_pdf_report_to_admins
+
+    tashkent_tz = timezone(timedelta(hours=5))
+    last_sent_date = None
+    logger.info("Kunlik kechki PDF hisobot jadvali faol (har kuni 21:00 Toshkent).")
+    await asyncio.sleep(30)
+    while True:
+        try:
+            now_t = datetime.now(tashkent_tz)
+            if now_t.hour == 21 and last_sent_date != now_t.date():
+                sent = await send_daily_pdf_report_to_admins()
+                last_sent_date = now_t.date()
+                logger.info("Kunlik kechki PDF hisobot %s ta adminga yuborildi.", sent)
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.warning("Kunlik PDF jadvali ogohlantirishi: %s", exc)
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings = get_settings()
@@ -82,8 +105,10 @@ async def lifespan(_: FastAPI):
             seed_products_if_empty(db)
 
     bot_task = None
+    daily_report_task = None
     if settings.run_bot and get_bot() is not None:
         bot_task = asyncio.create_task(_run_polling())
+        daily_report_task = asyncio.create_task(_daily_report_scheduler())
 
     keep_alive_task = None
     if settings.keep_alive and settings.webapp_url.startswith("https://"):
@@ -91,7 +116,7 @@ async def lifespan(_: FastAPI):
 
     yield
 
-    for task in (bot_task, keep_alive_task):
+    for task in (bot_task, daily_report_task, keep_alive_task):
         if task is not None:
             task.cancel()
             try:

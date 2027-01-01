@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=14" />
+  <link rel="stylesheet" href="/css/styles.css?v=15" />
 </head>
 <body>
   <div id="app">
@@ -119,7 +119,10 @@
       <section id="view-adm-orders" class="view">
         <div class="section-header-row">
           <h2 class="section-title">Buyurtmalar</h2>
-          <button type="button" id="admin-refresh-orders" class="btn btn-ghost btn-sm">Yangilash</button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="export-orders-pdf-btn" class="btn btn-primary btn-sm">📄 PDF</button>
+            <button type="button" id="admin-refresh-orders" class="btn btn-ghost btn-sm">Yangilash</button>
+          </div>
         </div>
         <div class="admin-prod-tabs">
           <button type="button" class="admin-prod-tab active" data-adm-order-tab="active">
@@ -257,7 +260,10 @@
       <section id="view-adm-customers" class="view">
         <div class="section-header-row">
           <h2 class="section-title" style="margin:0;">Mijozlar</h2>
-          <button type="button" id="admin-refresh-customers" class="btn btn-glass btn-sm">↻ Yangilash</button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="open-broadcast-btn" class="btn btn-primary btn-sm">📢 Hammaga xabar</button>
+            <button type="button" id="admin-refresh-customers" class="btn btn-glass btn-sm">↻ Yangilash</button>
+          </div>
         </div>
         <div class="search-bar" style="margin:10px 0 12px;">
           <input type="search" id="admin-customer-search" placeholder="Mijoz ismi, telefoni yoki username..." autocomplete="off" />
@@ -279,6 +285,16 @@
         </div>
 
         <div id="admin-stats-grid" class="stats-grid" style="margin:12px 0 14px;"></div>
+
+        <div class="card form-card" style="margin-bottom:12px;">
+          <h3>📄 PDF hisobotlar (bo‘limlar bo‘yicha)</h3>
+          <p class="cart-item-meta" style="margin:0;">Statistika, faol/tugallangan buyurtmalar, ombor qoldig‘i, mijozlar va tarix alohida bo‘limlarda.</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" id="export-daily-pdf-btn" class="btn btn-primary btn-sm">📄 Bugungi PDF</button>
+            <button type="button" id="export-full-pdf-btn" class="btn btn-glass btn-sm">📄 To‘liq PDF</button>
+          </div>
+          <span class="cart-item-meta">⏰ Har kuni kechqurun soat <strong>21:00</strong> da kunlik PDF hisobot barcha adminlarga bot orqali avtomatik yuboriladi.</span>
+        </div>
 
         <form id="admin-card-form" class="card form-card">
           <h3>💳 To‘lov kartasi sozlamalari</h3>
@@ -506,7 +522,7 @@
       <div class="modal-header-row">
         <h2 id="sh-title" style="font-size:16px;">📅 Savdo tarixi</h2>
         <div style="display:flex;gap:6px;align-items:center;">
-          <button type="button" id="export-sales-btn" class="btn btn-primary btn-sm">📥 Excel</button>
+          <button type="button" id="export-sales-btn" class="btn btn-primary btn-sm">📄 PDF</button>
           <button type="button" id="close-sh-btn" class="icon-close" aria-label="Yopish">✕</button>
         </div>
       </div>
@@ -654,6 +670,26 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=14"></script>
+  <!-- BROADCAST TO ALL CUSTOMERS MODAL -->
+  <div id="broadcast-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bc-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="bc-title" style="font-size:16px;">📢 Barcha mijozlarga xabar</h2>
+        <button type="button" id="close-bc-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+      <form id="broadcast-form" class="form-card">
+        <label class="field">
+          <span>Xabar matni *</span>
+          <textarea id="bc-text" rows="4" required maxlength="2000" placeholder="Barcha mijozlarga boradigan xabarni yozing..."></textarea>
+        </label>
+        <div class="form-actions">
+          <button type="submit" id="bc-submit-btn" class="btn btn-primary btn-block">Hammaga yuborish</button>
+          <button type="button" id="cancel-bc-btn" class="btn btn-ghost">Bekor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=15"></script>
 </body>
 </html>

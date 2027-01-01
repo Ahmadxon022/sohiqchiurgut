@@ -1147,3 +1147,85 @@ def admin_edit_order(
             background_tasks.add_task(update_product_channel_posts, pid)
 
     return order
+
+
+@router.get("/reports/daily-pdf")
+def admin_daily_report_pdf(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timedelta, timezone
+    from fastapi.responses import Response
+    from app.pdf_reports import generate_daily_report_pdf
+
+    pdf_bytes = generate_daily_report_pdf(db)
+    date_str = datetime.now(timezone(timedelta(hours=5))).strftime("%Y-%m-%d")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="sochiqchi_kunlik_{date_str}.pdf"'},
+    )
+
+
+@router.get("/reports/full-pdf")
+def admin_full_report_pdf(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timedelta, timezone
+    from fastapi.responses import Response
+    from app.pdf_reports import generate_full_report_pdf
+
+    pdf_bytes = generate_full_report_pdf(db)
+    date_str = datetime.now(timezone(timedelta(hours=5))).strftime("%Y-%m-%d")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="sochiqchi_toliq_{date_str}.pdf"'},
+    )
+
+
+@router.get("/reports/orders-pdf")
+def admin_orders_report_pdf(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timedelta, timezone
+    from fastapi.responses import Response
+    from app.pdf_reports import generate_orders_report_pdf
+
+    pdf_bytes = generate_orders_report_pdf(db)
+    date_str = datetime.now(timezone(timedelta(hours=5))).strftime("%Y-%m-%d")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="sochiqchi_buyurtmalar_{date_str}.pdf"'},
+    )
+
+
+@router.post("/customers/broadcast-message")
+async def admin_broadcast_customers(
+    payload: CustomerMessageIn,
+    admin_user: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    msg_txt = payload.message.strip()
+    users = list(db.scalars(select(User)).all())
+    sent = 0
+    failed = 0
+    for u in users:
+        if not u.telegram_id or u.telegram_id <= 0:
+            continue
+        ok = await send_direct_message_to_customer(u.telegram_id, msg_txt)
+        if ok:
+            sent += 1
+        else:
+            failed += 1
+    _log_admin_action(
+        db=db,
+        admin_user=admin_user,
+        action="broadcast_message",
+        details=f"Hammaga xabar yuborildi ({sent} ta muvaffaqiyatli, {failed} ta xato): {msg_txt[:120]}",
+    )
+    db.commit()
+    return {"ok": True, "sent": sent, "failed": failed}
