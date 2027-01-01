@@ -16,6 +16,9 @@ class UserOut(BaseModel):
     role: str
     is_admin: bool = False
     is_registered: bool
+    last_address: Optional[str] = None
+    last_latitude: Optional[float] = None
+    last_longitude: Optional[float] = None
     created_at: datetime
 
 
@@ -122,6 +125,7 @@ class OrderOut(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     note: str
+    admin_note: Optional[str] = None
     payment_method: str
     receipt_url: Optional[str] = None
     is_demo_payment: bool

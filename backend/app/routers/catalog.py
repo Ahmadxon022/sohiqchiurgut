@@ -16,6 +16,7 @@ def list_products(
     search: Optional[str] = Query(default=None, max_length=100),
     category: Optional[str] = Query(default=None, max_length=80),
     size: Optional[str] = Query(default=None, max_length=60),
+    sort: Optional[str] = Query(default="newest", max_length=20),
     db: Session = Depends(get_db),
 ) -> List[Product]:
     stmt = (
@@ -38,7 +39,12 @@ def list_products(
             Product.variants.any(ProductVariant.size.ilike(size_term))
         )
 
-    return list(db.scalars(stmt).unique().all())
+    items = list(db.scalars(stmt).unique().all())
+    if sort == "price_asc":
+        items.sort(key=lambda p: min((v.price for v in p.variants), default=0))
+    elif sort == "price_desc":
+        items.sort(key=lambda p: max((v.price for v in p.variants), default=0), reverse=True)
+    return items
 
 
 @router.get("/products/{product_id}", response_model=ProductOut)
@@ -135,3 +141,47 @@ def toggle_my_favorite(
         db.scalars(select(Favorite.product_id).where(Favorite.user_id == current_user.id)).all()
     )
     return {"product_id": product_id, "is_favorite": is_fav, "favorites": ids}
+
+
+@router.get("/stock-alerts")
+def list_my_stock_alerts(
+    db: Session = Depends(get_db),
+    current_user=Depends(__import__("app.auth", fromlist=["get_current_user"]).get_current_user),
+):
+    from app.models import StockAlert
+
+    ids = list(
+        db.scalars(select(StockAlert.product_id).where(StockAlert.user_id == current_user.id)).all()
+    )
+    return {"alerts": ids}
+
+
+@router.post("/products/{product_id}/notify-stock")
+def toggle_stock_alert(
+    product_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(__import__("app.auth", fromlist=["get_current_user"]).get_current_user),
+):
+    from app.models import StockAlert
+
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mahsulot topilmadi.")
+
+    existing = db.scalar(
+        select(StockAlert).where(
+            StockAlert.user_id == current_user.id, StockAlert.product_id == product_id
+        )
+    )
+    if existing is not None:
+        db.delete(existing)
+        subscribed = False
+    else:
+        db.add(StockAlert(user_id=current_user.id, product_id=product_id))
+        subscribed = True
+    db.commit()
+
+    ids = list(
+        db.scalars(select(StockAlert.product_id).where(StockAlert.user_id == current_user.id)).all()
+    )
+    return {"product_id": product_id, "subscribed": subscribed, "alerts": ids}

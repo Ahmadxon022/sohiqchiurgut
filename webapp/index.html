@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=11" />
+  <link rel="stylesheet" href="/css/styles.css?v=12" />
 </head>
 <body>
   <div id="app">
@@ -36,10 +36,16 @@
         <div class="filter-row">
           <div id="category-chips" class="chips"></div>
         </div>
-        <div class="filter-row compact">
+        <div class="filter-row compact" style="gap:8px;flex-wrap:wrap;">
           <label for="size-filter" class="filter-label">Razmer:</label>
           <select id="size-filter" class="select-compact">
             <option value="all">Barchasi</option>
+          </select>
+          <label for="sort-select" class="filter-label" style="margin-left:auto;">Saralash:</label>
+          <select id="sort-select" class="select-compact">
+            <option value="newest">Eng yangi</option>
+            <option value="price_asc">Arzondan qimmatga</option>
+            <option value="price_desc">Qimmatdan arzonga</option>
           </select>
         </div>
         <div id="catalog-grid" class="product-grid"></div>
@@ -142,6 +148,12 @@
             <span id="admin-products-count" class="count-pill">0</span>
           </div>
           <button type="button" id="admin-refresh-products" class="btn btn-glass btn-sm">↻ Yangilash</button>
+        </div>
+        <div class="search-bar" style="margin:8px 0 6px;display:flex;gap:6px;">
+          <input type="search" id="admin-prod-search" placeholder="Mahsulot nomi bo‘yicha..." autocomplete="off" style="flex:1;min-width:0;" />
+          <select id="admin-prod-cat-filter" class="select-compact" style="max-width:130px;">
+            <option value="all">Barchasi</option>
+          </select>
         </div>
         <div class="admin-prod-tabs">
           <button type="button" class="admin-prod-tab active" data-adm-prod-tab="available">
@@ -481,7 +493,10 @@
     <div class="modal-content">
       <div class="modal-header-row">
         <h2 id="sh-title" style="font-size:16px;">📅 Savdo tarixi</h2>
-        <button type="button" id="close-sh-btn" class="icon-close" aria-label="Yopish">✕</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" id="export-sales-btn" class="btn btn-primary btn-sm">📥 Excel</button>
+          <button type="button" id="close-sh-btn" class="icon-close" aria-label="Yopish">✕</button>
+        </div>
       </div>
       <div id="sales-history-list" class="orders-list"></div>
       <div id="sales-history-empty" class="empty-state hidden">
@@ -521,6 +536,53 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=11"></script>
+  <!-- ORDER ADMIN NOTE MODAL -->
+  <div id="order-note-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="on-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="on-title" style="font-size:16px;">📝 Buyurtmaga izoh</h2>
+        <button type="button" id="close-on-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+      <form id="order-note-form" class="form-card">
+        <input type="hidden" id="on-order-id" value="" />
+        <label class="field">
+          <span>Kuryer telefoni, vaqt yoki izoh</span>
+          <textarea id="on-note-text" rows="3" maxlength="1000" placeholder="Masalan: Kuryer +998 90 123 45 67, bugun 17:00 gacha yetkaziladi"></textarea>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
+          <input type="checkbox" id="on-notify-customer" checked />
+          <span>Mijozga Telegram orqali yuborish</span>
+        </label>
+        <div class="form-actions">
+          <button type="submit" id="on-submit-btn" class="btn btn-primary btn-block">Saqlash</button>
+          <button type="button" id="cancel-on-btn" class="btn btn-ghost">Bekor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ADMIN DIRECT MESSAGE TO CUSTOMER MODAL -->
+  <div id="customer-msg-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cm-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="cm-title" style="font-size:16px;">✉️ Mijozga xabar yuborish</h2>
+        <button type="button" id="close-cm-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+      <p id="cm-customer-name" class="muted" style="margin:0 0 8px;"></p>
+      <form id="customer-msg-form" class="form-card">
+        <input type="hidden" id="cm-user-id" value="" />
+        <label class="field">
+          <span>Xabar matni *</span>
+          <textarea id="cm-text" rows="3" required maxlength="2000" placeholder="Xabaringizni yozing..."></textarea>
+        </label>
+        <div class="form-actions">
+          <button type="submit" id="cm-submit-btn" class="btn btn-primary btn-block">Yuborish</button>
+          <button type="button" id="cancel-cm-btn" class="btn btn-ghost">Bekor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=12"></script>
 </body>
 </html>

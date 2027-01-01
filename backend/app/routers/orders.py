@@ -79,15 +79,20 @@ def create_order(
             detail="Karta orqali to'lovda to'lov chekini (rasm) yuklash majburiy.",
         )
 
-    # Update user profile if not yet registered
+    # Update user profile if not yet registered, and always remember last delivery address
     if not current_user.is_registered:
         current_user.full_name = customer_name
         current_user.phone = customer_phone
         current_user.is_registered = True
-        db.add(current_user)
+    current_user.last_address = delivery_address
+    if payload.latitude is not None and payload.longitude is not None:
+        current_user.last_latitude = payload.latitude
+        current_user.last_longitude = payload.longitude
+    db.add(current_user)
 
     order_items: List[OrderItem] = []
     total_amount = 0
+    low_stock_alerts: List[tuple[str, str, int]] = []
 
     for item in payload.items:
         product = db.scalar(
@@ -125,6 +130,8 @@ def create_order(
                 )
             variant.stock -= item.quantity
             db.add(variant)
+            if variant.stock < 5:
+                low_stock_alerts.append((product.name, variant.size, variant.stock))
 
         subtotal = variant.price * item.quantity
         total_amount += subtotal
@@ -192,5 +199,10 @@ def create_order(
         ],
     }
     background_tasks.add_task(notify_admins_new_order, order_snapshot)
+    if low_stock_alerts:
+        from bot.notifications import notify_low_stock_to_admins
+
+        for p_name, v_size, rem in low_stock_alerts:
+            background_tasks.add_task(notify_low_stock_to_admins, p_name, v_size, rem)
 
     return order

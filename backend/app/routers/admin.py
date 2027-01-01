@@ -13,7 +13,13 @@ from app.database import get_db
 from app.models import AuditLog, BotChannel, Order, OrderStatus, Product, ProductVariant, User, UserRole
 from app.schemas import AdminCustomerOut, AdminStatsOut, AuditLogOut, OrderOut, OrderStatusUpdateIn, ProductOut
 from app.uploads import remove_uploaded_image, save_product_image
-from bot.notifications import broadcast_new_product_to_channels, notify_customer_order_status
+from bot.notifications import (
+    broadcast_new_product_to_channels,
+    notify_customer_order_note,
+    notify_customer_order_status,
+    notify_users_product_restocked,
+    send_direct_message_to_customer,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -813,6 +819,7 @@ class ProductRestockIn(BaseModel):
 def admin_restock_product(
     product_id: int,
     payload: ProductRestockIn,
+    background_tasks: BackgroundTasks,
     admin_user: Optional[User] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Product:
@@ -843,15 +850,127 @@ def admin_restock_product(
             detail="Kamida bitta razmer uchun 0 dan katta son kiriting.",
         )
 
+    summary = ", ".join(changes)
     _log_admin_action(
         db=db,
         admin_user=admin_user,
         action="restock",
-        details=f"Mahsulot keldi — {product.name}: " + ", ".join(changes),
+        details=f"Mahsulot keldi — {product.name}: {summary}",
     )
     db.commit()
+    background_tasks.add_task(notify_users_product_restocked, product.id, product.name, summary)
     return db.scalar(
         select(Product)
         .options(selectinload(Product.variants), selectinload(Product.image_rows))
         .where(Product.id == product.id)
     )
+
+
+class OrderNoteIn(BaseModel):
+    admin_note: str = Field(..., max_length=1000)
+    notify_customer: bool = True
+
+
+@router.patch("/orders/{order_id}/note", response_model=OrderOut)
+def admin_update_order_note(
+    order_id: int,
+    payload: OrderNoteIn,
+    background_tasks: BackgroundTasks,
+    admin_user: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Order:
+    order = db.scalar(
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.user))
+        .where(Order.id == order_id)
+    )
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Buyurtma topilmadi.")
+    note_txt = payload.admin_note.strip()
+    order.admin_note = note_txt or None
+    _log_admin_action(
+        db=db,
+        admin_user=admin_user,
+        action="order_note",
+        order=order,
+        details=f"Buyurtma #{order.id} izohi yangilandi: {note_txt or '(bo‘sh)'}",
+    )
+    db.commit()
+    db.refresh(order)
+    if payload.notify_customer and note_txt and order.user and order.user.telegram_id:
+        background_tasks.add_task(
+            notify_customer_order_note,
+            order.user.telegram_id,
+            order.id,
+            note_txt,
+        )
+    return order
+
+
+@router.get("/sales-history/export")
+def admin_export_sales_csv(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    import csv
+    import io
+    from fastapi.responses import StreamingResponse
+
+    orders = list(
+        db.scalars(
+            select(Order)
+            .where(Order.status != OrderStatus.REJECTED.value)
+            .order_by(Order.created_at.desc())
+        ).all()
+    )
+    buf = io.StringIO()
+    buf.write("\ufeff")  # UTF-8 BOM for Microsoft Excel
+    writer = csv.writer(buf, delimiter=";")
+    writer.writerow(["ID", "Sana", "Mijoz", "Telefon", "Manzil", "To'lov turi", "Holat", "Summa (so'm)", "Mas'ul admin"])
+    for o in orders:
+        writer.writerow([
+            o.id,
+            o.created_at.strftime("%Y-%m-%d %H:%M") if o.created_at else "",
+            o.customer_name,
+            o.customer_phone,
+            o.delivery_address,
+            o.payment_method,
+            o.status,
+            int(o.total_amount or 0),
+            o.handled_by_name or "",
+        ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=sochiqchi_savdo_tarixi.csv"},
+    )
+
+
+class CustomerMessageIn(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+
+
+@router.post("/customers/{user_id}/message")
+async def admin_message_customer(
+    user_id: int,
+    payload: CustomerMessageIn,
+    admin_user: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mijoz topilmadi.")
+    if not user.telegram_id or user.telegram_id <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bu mijozning Telegram ID si mavjud emas.")
+    ok = await send_direct_message_to_customer(user.telegram_id, payload.message.strip())
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Mijozga xabar yuborib bo‘lmadi (botni bloklagan bo‘lishi mumkin).")
+    _log_admin_action(
+        db=db,
+        admin_user=admin_user,
+        action="direct_message",
+        details=f"Mijozga ({user.full_name}) xabar yuborildi: {payload.message.strip()[:120]}",
+    )
+    db.commit()
+    return {"ok": True}

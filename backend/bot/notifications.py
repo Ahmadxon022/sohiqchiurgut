@@ -254,3 +254,86 @@ async def broadcast_new_product_to_channels(product_data: Dict[str, Any]) -> Non
                 )
         except Exception as exc:
             logger.warning("Kanalga (%s) mahsulot yuborib bo'lmadi: %s", ch.chat_id, exc)
+
+
+async def notify_low_stock_to_admins(product_name: str, size: str, remaining: int) -> None:
+    bot = get_bot()
+    if bot is None:
+        return
+    admin_ids = _get_all_admin_telegram_ids()
+    if not admin_ids:
+        return
+    icon = "🔴" if remaining <= 0 else "⚠️"
+    status_txt = "TUGAGAN (0 dona)!" if remaining <= 0 else f"kam qoldi: <b>{remaining} dona</b>"
+    text = (
+        f"{icon} <b>Ombor ogohlantirishi</b>\n\n"
+        f"🧺 <b>{html.escape(product_name)}</b> ({html.escape(size)})\n"
+        f"Holat: {status_txt}"
+    )
+    for admin_id in admin_ids:
+        try:
+            await bot.send_message(chat_id=admin_id, text=text)
+        except Exception as exc:
+            logger.warning("Low-stock alert (%s) yuborilmadi: %s", admin_id, exc)
+
+
+async def notify_users_product_restocked(product_id: int, product_name: str, summary: str) -> None:
+    from app.models import StockAlert
+
+    bot = get_bot()
+    if bot is None:
+        return
+    settings = get_settings()
+    bot_username = (settings.bot_username or "Sochiqchiurgutbot").lstrip("@")
+    with SessionLocal() as db:
+        alerts = list(
+            db.scalars(select(StockAlert).where(StockAlert.product_id == product_id)).all()
+        )
+        if not alerts:
+            return
+        user_ids = [a.user_id for a in alerts]
+        users = list(db.scalars(select(User).where(User.id.in_(user_ids))).all())
+        tg_ids = [u.telegram_id for u in users if u.telegram_id and u.telegram_id > 0]
+        for a in alerts:
+            db.delete(a)
+        db.commit()
+
+    text = (
+        f"🎉 <b>Mahsulot qayta keldi!</b>\n\n"
+        f"🧺 <b>{html.escape(product_name)}</b>\n"
+        f"{html.escape(summary)}\n\n"
+        f"🛍 Buyurtma berish: @{bot_username}"
+    )
+    for tg_id in tg_ids:
+        try:
+            await bot.send_message(chat_id=tg_id, text=text)
+        except Exception as exc:
+            logger.warning("Restock alert (%s) yuborilmadi: %s", tg_id, exc)
+
+
+async def notify_customer_order_note(customer_telegram_id: int, order_id: int, admin_note: str) -> None:
+    bot = get_bot()
+    if bot is None or not customer_telegram_id:
+        return
+    text = (
+        f"📝 <b>Buyurtma #{order_id} bo‘yicha xabar</b>\n\n"
+        f"{html.escape(admin_note)}\n\n"
+        "<b>Sochiqchi Urgut</b>"
+    )
+    try:
+        await bot.send_message(chat_id=customer_telegram_id, text=text)
+    except Exception as exc:
+        logger.warning("Order note (%s) yuborilmadi: %s", customer_telegram_id, exc)
+
+
+async def send_direct_message_to_customer(customer_telegram_id: int, message_text: str) -> bool:
+    bot = get_bot()
+    if bot is None or not customer_telegram_id:
+        return False
+    text = f"✉️ <b>Sochiqchi Urgut dan xabar:</b>\n\n{html.escape(message_text)}"
+    try:
+        await bot.send_message(chat_id=customer_telegram_id, text=text)
+        return True
+    except Exception as exc:
+        logger.warning("Mijozga (%s) shaxsiy xabar yuborilmadi: %s", customer_telegram_id, exc)
+        return False

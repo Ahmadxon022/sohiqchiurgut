@@ -43,6 +43,9 @@ class User(Base):
     phone: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     role: Mapped[str] = mapped_column(String(20), default=UserRole.CUSTOMER.value, nullable=False)
     is_registered: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_address: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    last_latitude: Mapped[Optional[float]] = mapped_column(nullable=True)
+    last_longitude: Mapped[Optional[float]] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -127,6 +130,19 @@ class Favorite(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class StockAlert(Base):
+    __tablename__ = "stock_alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class BotChannel(Base):
     __tablename__ = "bot_channels"
 
@@ -161,6 +177,7 @@ class Order(Base):
     latitude: Mapped[Optional[float]] = mapped_column(nullable=True)
     longitude: Mapped[Optional[float]] = mapped_column(nullable=True)
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    admin_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     payment_method: Mapped[str] = mapped_column(String(40), default="naqd", nullable=False)
     receipt_url: Mapped[Optional[str]] = mapped_column(String(400), nullable=True)
     is_demo_payment: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

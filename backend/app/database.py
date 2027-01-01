@@ -65,6 +65,17 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE orders ADD COLUMN handled_by_name VARCHAR(160)"))
             if "handled_by_username" not in cols:
                 conn.execute(text("ALTER TABLE orders ADD COLUMN handled_by_username VARCHAR(100)"))
+            if "admin_note" not in cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN admin_note TEXT"))
+    if "users" in inspector.get_table_names():
+        ucols = {c["name"] for c in inspector.get_columns("users")}
+        with engine.begin() as conn:
+            if "last_address" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN last_address VARCHAR(300)"))
+            if "last_latitude" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN last_latitude FLOAT"))
+            if "last_longitude" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN last_longitude FLOAT"))
     if "product_variants" in inspector.get_table_names():
         vcols = {c["name"] for c in inspector.get_columns("product_variants")}
         if "stock" not in vcols:
