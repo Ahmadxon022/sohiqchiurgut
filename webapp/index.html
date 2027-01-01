@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=10" />
+  <link rel="stylesheet" href="/css/styles.css?v=11" />
 </head>
 <body>
   <div id="app">
@@ -142,6 +142,14 @@
             <span id="admin-products-count" class="count-pill">0</span>
           </div>
           <button type="button" id="admin-refresh-products" class="btn btn-glass btn-sm">↻ Yangilash</button>
+        </div>
+        <div class="admin-prod-tabs">
+          <button type="button" class="admin-prod-tab active" data-adm-prod-tab="available">
+            🟢 Bor (<span id="adm-in-stock-count">0</span>)
+          </button>
+          <button type="button" class="admin-prod-tab danger" data-adm-prod-tab="out">
+            🔴 Qolmaganlar (<span id="adm-out-stock-count">0</span>)
+          </button>
         </div>
         <div id="admin-products-list" class="admin-products-list"></div>
         <div id="admin-products-empty" class="empty-glass-card hidden">
@@ -482,6 +490,37 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=10"></script>
+  <!-- RESTOCK (KELDI) MODAL -->
+  <div id="restock-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="restock-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="restock-title" style="font-size:16px;">📦 Mahsulot keldi</h2>
+        <button type="button" id="close-restock-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+      <p id="restock-prod-name" class="muted" style="margin:0 0 10px;"></p>
+      <form id="restock-form" class="form-card">
+        <input type="hidden" id="restock-prod-id" value="" />
+        <div id="restock-variants-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+        <div class="form-actions" style="margin-top:8px;">
+          <button type="submit" id="restock-submit-btn" class="btn btn-primary btn-block">Saqlash</button>
+          <button type="button" id="cancel-restock-btn" class="btn btn-ghost">Bekor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- DELETE PRODUCT CONFIRMATION MODAL -->
+  <div id="delete-confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="del-confirm-title">
+    <div class="modal-content">
+      <h2 id="del-confirm-title" style="font-size:16px;margin-bottom:8px;">🗑 O‘chirishni tasdiqlash</h2>
+      <p id="del-confirm-text" style="font-size:14px;line-height:1.45;margin:0 0 14px;"></p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button type="button" id="del-confirm-no" class="btn btn-ghost">Yo‘q</button>
+        <button type="button" id="del-confirm-yes" class="btn btn-danger">Ha</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=11"></script>
 </body>
 </html>

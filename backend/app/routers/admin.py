@@ -798,3 +798,60 @@ def admin_broadcast_product(
     }
     background_tasks.add_task(broadcast_new_product_to_channels, product_snapshot)
     return {"ok": True, "channels_count": active_channels}
+
+
+class RestockItemIn(BaseModel):
+    variant_id: int
+    add_qty: int = Field(..., ge=0, le=1000000)
+
+
+class ProductRestockIn(BaseModel):
+    items: List[RestockItemIn] = Field(..., min_length=1)
+
+
+@router.post("/products/{product_id}/restock", response_model=ProductOut)
+def admin_restock_product(
+    product_id: int,
+    payload: ProductRestockIn,
+    admin_user: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Product:
+    product = db.scalar(
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .where(Product.id == product_id)
+    )
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mahsulot topilmadi.")
+
+    variants_by_id = {v.id: v for v in product.variants}
+    changes: List[str] = []
+    for entry in payload.items:
+        if entry.add_qty <= 0:
+            continue
+        variant = variants_by_id.get(entry.variant_id)
+        if variant is None:
+            continue
+        prev = int(variant.stock or 0) if variant.stock is not None else 0
+        variant.stock = prev + entry.add_qty
+        db.add(variant)
+        changes.append(f"{variant.size}: +{entry.add_qty} (jami {variant.stock})")
+
+    if not changes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Kamida bitta razmer uchun 0 dan katta son kiriting.",
+        )
+
+    _log_admin_action(
+        db=db,
+        admin_user=admin_user,
+        action="restock",
+        details=f"Mahsulot keldi — {product.name}: " + ", ".join(changes),
+    )
+    db.commit()
+    return db.scalar(
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .where(Product.id == product.id)
+    )

@@ -12,6 +12,7 @@
     adminToken: localStorage.getItem("sohiqchiurgut_admin_token") || "",
     products: [],
     adminProducts: [],
+    adminProdTab: "available",
     categories: [],
     sizes: [],
     selectedCategory: "all",
@@ -60,9 +61,20 @@
   function formatStockHtml(stock) {
     if (stock === null || stock === undefined) return "";
     if (Number(stock) <= 0) {
-      return `<span style="color:#f87171;font-weight:700;">❌ Tugagan</span>`;
+      return `<span style="color:#f87171;font-weight:700;">❌ Qolmagan (0 dona)</span>`;
     }
     return `<span style="color:#34d399;font-weight:600;">📦 Qolgan: ${Number(stock)} dona</span>`;
+  }
+
+  function isProductOutOfStock(p) {
+    const vars = (p && p.variants) || [];
+    if (!vars.length) return false;
+    return vars.every((v) => v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0);
+  }
+
+  function hasAnyOutVariant(p) {
+    const vars = (p && p.variants) || [];
+    return vars.some((v) => v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0);
   }
 
   function escapeHtml(str) {
@@ -363,14 +375,17 @@
         const imgSrc = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
         const countBadge = imgs.length > 1 ? `<span class="img-count-badge">1/${imgs.length}</span>` : "";
         const isFav = state.favIds.includes(p.id);
+        const prodOut = isProductOutOfStock(p);
+        const outBadge = prodOut ? `<span class="out-badge">Qolmagan</span>` : "";
 
         return `
-          <article class="product-card" data-product-id="${p.id}">
+          <article class="product-card ${prodOut ? "out-of-stock" : ""}" data-product-id="${p.id}">
             <div class="product-img-wrap" data-open-prod="${p.id}">
               <img src="${imgSrc}" alt="${escapeHtml(p.name)}" loading="lazy"
                 onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'" />
               <button type="button" class="fav-btn" data-fav-prod="${p.id}" aria-label="Sevimli">${isFav ? "❤️" : "🤍"}</button>
               ${countBadge}
+              ${outBadge}
             </div>
             <div class="product-body">
               <div class="product-cat">${escapeHtml(p.category)}</div>
@@ -379,11 +394,14 @@
               <div class="size-pills">
                 ${variants
                   .map(
-                    (v) => `
-                    <button type="button" class="size-pill ${v.id === activeVariant.id ? "active" : ""}"
+                    (v) => {
+                      const vOut = v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0;
+                      return `
+                    <button type="button" class="size-pill ${v.id === activeVariant.id ? "active" : ""} ${vOut ? "out-of-stock" : ""}"
                       data-prod="${p.id}" data-var="${v.id}">
                       ${escapeHtml(v.size)}
-                    </button>`
+                    </button>`;
+                    }
                   )
                   .join("")}
               </div>
@@ -895,43 +913,69 @@
     addVariantRow("70x140 sm", "95000", "");
   }
 
-  async function loadAdminProducts() {
+  function renderAdminProducts() {
     const list = document.getElementById("admin-products-list");
     const empty = document.getElementById("admin-products-empty");
     const countEl = document.getElementById("admin-products-count");
-    try {
-      state.adminProducts = await apiFetch("/api/admin/products");
-      if (countEl) countEl.textContent = String(state.adminProducts.length);
-      if (!state.adminProducts.length) {
-        list.innerHTML = "";
-        empty.classList.remove("hidden");
-        return;
-      }
-      empty.classList.add("hidden");
-      list.innerHTML = state.adminProducts
-        .map(
-          (p) => {
-            const imgs = (p.images && p.images.length) ? p.images : (p.image_url ? [p.image_url] : []);
-            const src = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
-            const varsHtml = (p.variants || [])
-              .map((v) => {
-                const st =
-                  v.stock === null || v.stock === undefined
-                    ? ""
-                    : v.stock <= 0
-                      ? " (tugagan)"
-                      : ` (${v.stock} dona)`;
-                return `${escapeHtml(v.size)}: ${formatUZS(v.price)}${st}`;
-              })
-              .join(" | ");
-            return `
-          <div class="admin-product-item ${p.is_active ? "" : "inactive"}">
-            <div style="display:flex;gap:10px;align-items:center;flex:1;">
+    const inCountEl = document.getElementById("adm-in-stock-count");
+    const outCountEl = document.getElementById("adm-out-stock-count");
+
+    const all = state.adminProducts || [];
+    const outItems = all.filter((p) => isProductOutOfStock(p));
+    const inItems = all.filter((p) => !isProductOutOfStock(p));
+
+    if (countEl) countEl.textContent = String(all.length);
+    if (inCountEl) inCountEl.textContent = String(inItems.length);
+    if (outCountEl) outCountEl.textContent = String(outItems.length);
+
+    document.querySelectorAll("[data-adm-prod-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.admProdTab === state.adminProdTab);
+    });
+
+    const items = state.adminProdTab === "out" ? outItems : inItems;
+
+    if (!all.length) {
+      list.innerHTML = "";
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+
+    if (!items.length) {
+      list.innerHTML = `<div class="empty-state"><p>${
+        state.adminProdTab === "out"
+          ? "Qolmagan mahsulotlar yo‘q ✅"
+          : "Hamma mahsulotlar tugagan."
+      }</p></div>`;
+      return;
+    }
+
+    list.innerHTML = items
+      .map((p) => {
+        const imgs = p.images && p.images.length ? p.images : p.image_url ? [p.image_url] : [];
+        const src = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
+        const prodOut = isProductOutOfStock(p);
+        const showKeldi = prodOut || hasAnyOutVariant(p);
+        const varsHtml = (p.variants || [])
+          .map((v) => {
+            const st =
+              v.stock === null || v.stock === undefined
+                ? ""
+                : v.stock <= 0
+                  ? ` (<span style="color:#f87171;font-weight:700;">0 dona</span>)`
+                  : ` (${v.stock} dona)`;
+            return `${escapeHtml(v.size)}: ${formatUZS(v.price)}${st}`;
+          })
+          .join(" | ");
+        return `
+          <div class="admin-product-item ${p.is_active ? "" : "inactive"} ${prodOut ? "out-of-stock" : ""}">
+            <div style="display:flex;gap:10px;align-items:center;flex:1;min-width:0;">
               <img src="${src}" alt="${escapeHtml(p.name)}" data-open-admin-prod="${p.id}"
                 onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"
                 style="width:56px;height:56px;object-fit:cover;border-radius:10px;flex-shrink:0;cursor:zoom-in;" />
-              <div>
-                <strong data-open-admin-prod="${p.id}" style="cursor:pointer;">${escapeHtml(p.name)}</strong>
+              <div style="min-width:0;">
+                <strong data-open-admin-prod="${p.id}" style="cursor:pointer;${prodOut ? "color:#fca5a5;" : ""}">${escapeHtml(p.name)}</strong>
+                ${prodOut ? ` <span class="status-badge status-rejected" style="font-size:10px;padding:1px 6px;">Qolmagan</span>` : ""}
                 <div class="cart-item-meta">
                   ${escapeHtml(p.category)} · ${p.is_active ? "Faol" : "Nofaol"}${imgs.length > 1 ? ` · 🖼 ${imgs.length}` : ""}<br/>
                   ${varsHtml}
@@ -939,15 +983,23 @@
               </div>
             </div>
             <div class="order-actions" style="flex-direction:column;align-items:stretch;">
-              <button type="button" class="btn btn-primary btn-sm" data-broadcast-prod="${p.id}">📢 Kanalga</button>
+              ${showKeldi ? `<button type="button" class="btn btn-primary btn-sm" data-restock-prod="${p.id}">📦 Keldi</button>` : ""}
+              <button type="button" class="btn btn-ghost btn-sm" data-broadcast-prod="${p.id}">📢 Kanalga</button>
               <button type="button" class="btn btn-ghost btn-sm" data-edit-prod="${p.id}">Tahrirlash</button>
               <button type="button" class="btn btn-danger btn-sm" data-delete-prod="${p.id}">O‘chirish</button>
             </div>
           </div>
         `;
-          }
-        )
-        .join("");
+      })
+      .join("");
+  }
+
+  async function loadAdminProducts() {
+    const list = document.getElementById("admin-products-list");
+    const empty = document.getElementById("admin-products-empty");
+    try {
+      state.adminProducts = await apiFetch("/api/admin/products");
+      renderAdminProducts();
     } catch (err) {
       list.innerHTML = `<div class="alert alert-warning">${escapeHtml(err.message)}</div>`;
       empty.classList.add("hidden");
@@ -1363,15 +1415,117 @@
         return;
       }
 
+      const restockBtn = e.target.closest("[data-restock-prod]");
+      if (restockBtn) {
+        const prod = state.adminProducts.find((p) => p.id === Number(restockBtn.dataset.restockProd));
+        if (!prod) return;
+        document.getElementById("restock-prod-id").value = String(prod.id);
+        document.getElementById("restock-prod-name").textContent = prod.name;
+        const listEl = document.getElementById("restock-variants-list");
+        listEl.innerHTML = (prod.variants || [])
+          .map((v) => {
+            const cur =
+              v.stock === null || v.stock === undefined
+                ? "cheksiz"
+                : `${v.stock} dona`;
+            return `
+              <div class="restock-row" data-var-id="${v.id}">
+                <div>
+                  <strong style="font-size:13px;">${escapeHtml(v.size)}</strong>
+                  <div class="cart-item-meta">Hozir: ${cur}</div>
+                </div>
+                <input type="number" class="restock-qty-input" min="0" placeholder="+ soni" value="" />
+              </div>`;
+          })
+          .join("");
+        document.getElementById("restock-modal").classList.remove("hidden");
+        return;
+      }
+
       const delBtn = e.target.closest("[data-delete-prod]");
       if (delBtn) {
         const id = Number(delBtn.dataset.deleteProd);
-        try {
-          await apiFetch(`/api/admin/products/${id}`, { method: "DELETE" });
-          showToast("Mahsulot o‘chirildi!");
-          loadAdminProducts();
-        } catch (err) {
-          showToast(err.message);
+        const prod = state.adminProducts.find((p) => p.id === id);
+        if (!prod) return;
+        pendingDeleteProductId = id;
+        document.getElementById("del-confirm-text").textContent =
+          `Haqiqatdan ham "${prod.name}"ni o‘chirmoqchimisiz?`;
+        document.getElementById("delete-confirm-modal").classList.remove("hidden");
+      }
+    });
+
+    // Admin product Bor / Qolmaganlar tabs
+    document.querySelectorAll("[data-adm-prod-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.adminProdTab = btn.dataset.admProdTab || "available";
+        renderAdminProducts();
+      });
+    });
+
+    // Delete confirmation modal (Ha / Yo'q)
+    let pendingDeleteProductId = null;
+    const closeDeleteModal = () => {
+      pendingDeleteProductId = null;
+      document.getElementById("delete-confirm-modal")?.classList.add("hidden");
+    };
+    document.getElementById("del-confirm-no")?.addEventListener("click", closeDeleteModal);
+    document.getElementById("del-confirm-yes")?.addEventListener("click", async () => {
+      if (!pendingDeleteProductId) return;
+      const id = pendingDeleteProductId;
+      const yesBtn = document.getElementById("del-confirm-yes");
+      if (yesBtn) yesBtn.disabled = true;
+      try {
+        await apiFetch(`/api/admin/products/${id}`, { method: "DELETE" });
+        closeDeleteModal();
+        showToast("🗑 Mahsulot o‘chirildi!");
+        await loadAdminProducts();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (yesBtn) yesBtn.disabled = false;
+      }
+    });
+
+    // Restock (Keldi) modal
+    const closeRestockModal = () => {
+      document.getElementById("restock-modal")?.classList.add("hidden");
+    };
+    document.getElementById("close-restock-btn")?.addEventListener("click", closeRestockModal);
+    document.getElementById("cancel-restock-btn")?.addEventListener("click", closeRestockModal);
+    document.getElementById("restock-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prodId = Number(document.getElementById("restock-prod-id").value);
+      const items = Array.from(document.querySelectorAll("#restock-variants-list .restock-row"))
+        .map((row) => ({
+          variant_id: Number(row.dataset.varId),
+          add_qty: Number(row.querySelector(".restock-qty-input")?.value || 0),
+        }))
+        .filter((it) => it.variant_id > 0 && it.add_qty > 0);
+      if (!items.length) {
+        showToast("Kamida bitta razmer uchun kelgan sonni kiriting.");
+        return;
+      }
+      const btn = document.getElementById("restock-submit-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Saqlanmoqda...";
+      }
+      try {
+        await apiFetch(`/api/admin/products/${prodId}/restock`, {
+          method: "POST",
+          body: JSON.stringify({ items }),
+        });
+        closeRestockModal();
+        const msg = "✅ Mahsulot soni yangilandi!";
+        showToast(msg);
+        if (tg && typeof tg.showAlert === "function") tg.showAlert(msg);
+        await loadAdminProducts();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Saqlash";
         }
       }
     });

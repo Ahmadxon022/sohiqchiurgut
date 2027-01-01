@@ -1340,3 +1340,94 @@ html, body {
   color: #34d399;
   border-color: rgba(52, 211, 153, 0.35);
 }
+
+/* Out-of-stock & Restock (Qolmaganlar / Keldi) */
+.admin-prod-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.admin-prod-tab {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 9px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.admin-prod-tab.active {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #ecfdf5;
+}
+
+.admin-prod-tab.danger.active {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fee2e2;
+}
+
+.admin-product-item.out-of-stock,
+.product-card.out-of-stock {
+  border: 1.5px solid rgba(239, 68, 68, 0.72) !important;
+  background: linear-gradient(160deg, rgba(127, 29, 29, 0.28), rgba(15, 23, 32, 0.92)) !important;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.18);
+}
+
+.product-card.out-of-stock .product-name {
+  color: #fca5a5;
+}
+
+.size-pill.out-of-stock {
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.size-pill.out-of-stock.active {
+  background: rgba(239, 68, 68, 0.35);
+  border-color: #f87171;
+  color: #fff;
+}
+
+.out-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  background: rgba(220, 38, 38, 0.92);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.2px;
+}
+
+.restock-row {
+  display: grid;
+  grid-template-columns: 1fr 100px;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.restock-row input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(12, 18, 25, 0.85);
+  color: #fff;
+  font-size: 14px;
+}
