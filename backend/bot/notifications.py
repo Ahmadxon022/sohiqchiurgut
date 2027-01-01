@@ -494,3 +494,26 @@ async def send_direct_message_to_customer(customer_telegram_id: int, message_tex
     except Exception as exc:
         logger.warning("Mijozga (%s) shaxsiy xabar yuborilmadi: %s", customer_telegram_id, exc)
         return False
+
+
+async def notify_customer_order_edited(
+    customer_telegram_id: int,
+    order_id: int,
+    reason: str,
+    changes_text: str,
+    total_amount: int,
+) -> None:
+    bot = get_bot()
+    if bot is None or not customer_telegram_id:
+        return
+    text = (
+        f"✏️ <b>Buyurtma #{order_id} tahrirlandi</b>\n\n"
+        f"📌 <b>Sabab:</b> {html.escape(reason)}\n"
+        + (f"🔄 <b>O‘zgarishlar:</b>\n{html.escape(changes_text)}\n" if changes_text else "")
+        + f"\n💰 <b>Yangi jami: {format_uzs(int(total_amount))}</b>\n\n"
+        "<b>Sochiqchi Urgut</b>"
+    )
+    try:
+        await bot.send_message(chat_id=customer_telegram_id, text=text)
+    except Exception as exc:
+        logger.warning("Buyurtma tahriri xabari (%s) yuborilmadi: %s", customer_telegram_id, exc)

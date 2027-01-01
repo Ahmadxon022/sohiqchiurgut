@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=13" />
+  <link rel="stylesheet" href="/css/styles.css?v=14" />
 </head>
 <body>
   <div id="app">
@@ -120,6 +120,14 @@
         <div class="section-header-row">
           <h2 class="section-title">Buyurtmalar</h2>
           <button type="button" id="admin-refresh-orders" class="btn btn-ghost btn-sm">Yangilash</button>
+        </div>
+        <div class="admin-prod-tabs">
+          <button type="button" class="admin-prod-tab active" data-adm-order-tab="active">
+            🟡 Faol (<span id="adm-active-orders-count">0</span>)
+          </button>
+          <button type="button" class="admin-prod-tab" data-adm-order-tab="completed">
+            ✅ Tugallanganlar (<span id="adm-done-orders-count">0</span>)
+          </button>
         </div>
         <div class="search-bar" style="margin-bottom:8px;">
           <input type="search" id="admin-order-search" placeholder="Ism, telefon yoki #ID bo‘yicha qidirish..." autocomplete="off" />
@@ -601,6 +609,51 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=13"></script>
+  <!-- ADMIN ORDER EDIT MODAL (mandatory reason) -->
+  <div id="order-edit-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="oe-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="oe-title" style="font-size:16px;">✏️ Buyurtmani tahrirlash</h2>
+        <button type="button" id="close-oe-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+      <form id="order-edit-form" class="form-card">
+        <input type="hidden" id="oe-order-id" value="" />
+        <label class="field">
+          <span>Mijoz ismi *</span>
+          <input type="text" id="oe-name" required minlength="2" maxlength="160" />
+        </label>
+        <label class="field">
+          <span>Telefon raqam *</span>
+          <input type="tel" id="oe-phone" required minlength="7" maxlength="40" />
+        </label>
+        <label class="field">
+          <span>Yetkazib berish manzili *</span>
+          <input type="text" id="oe-address" required minlength="3" maxlength="300" />
+        </label>
+        <label class="field">
+          <span>To‘lov turi</span>
+          <select id="oe-payment" class="select-compact" style="width:100%;padding:9px 10px;">
+            <option value="naqd">💵 Naqd</option>
+            <option value="karta">💳 Karta</option>
+          </select>
+        </label>
+        <div class="field">
+          <span>Mahsulotlar soni (0 = o‘chirish)</span>
+          <div id="oe-items-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+        <label class="field">
+          <span>Tahrirlash sababi (izoh) *</span>
+          <textarea id="oe-reason" rows="2" required minlength="3" maxlength="1000" placeholder="Masalan: Mijoz iltimosiga ko‘ra soni o‘zgartirildi"></textarea>
+        </label>
+        <div id="oe-error" class="alert alert-warning hidden"></div>
+        <div class="form-actions">
+          <button type="submit" id="oe-submit-btn" class="btn btn-primary btn-block">Saqlash</button>
+          <button type="button" id="cancel-oe-btn" class="btn btn-ghost">Bekor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=14"></script>
 </body>
 </html>

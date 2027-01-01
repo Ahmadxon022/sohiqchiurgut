@@ -25,6 +25,7 @@
     stockAlertIds: [],
     myOrdersCache: [],
     adminOrdersCache: [],
+    adminOrdersTab: "active",
     adminCustomersCache: [],
     adminProdSearch: "",
     adminProdCategory: "all",
@@ -630,6 +631,7 @@
           ${
             isAdmin
               ? `<div class="order-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" data-edit-order="${o.id}">✏️ Tahrirlash</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-note-order="${o.id}">📝 Izoh</button>
                   ${o.status !== "accepted" && o.status !== "completed" ? `<button type="button" class="btn btn-primary btn-sm" data-order-status="accepted" data-order-id="${o.id}">Qabul qilish</button>` : ""}
                   ${o.status === "accepted" ? `<button type="button" class="btn btn-success btn-sm" data-order-status="completed" data-order-id="${o.id}">Yakunlash</button>` : ""}
@@ -886,8 +888,11 @@
   function renderAdminOrders() {
     const list = document.getElementById("admin-orders-list");
     const empty = document.getElementById("admin-orders-empty");
+    const activeCountEl = document.getElementById("adm-active-orders-count");
+    const doneCountEl = document.getElementById("adm-done-orders-count");
     const q = (document.getElementById("admin-order-search")?.value || "").trim().toLowerCase();
-    const items = state.adminOrdersCache.filter((o) => {
+
+    const searchMatched = state.adminOrdersCache.filter((o) => {
       if (!q) return true;
       return (
         String(o.id).includes(q) ||
@@ -896,8 +901,25 @@
         (o.delivery_address || "").toLowerCase().includes(q)
       );
     });
+
+    const doneItems = searchMatched.filter((o) => o.status === "completed");
+    const activeItems = searchMatched.filter((o) => o.status !== "completed");
+
+    if (activeCountEl) activeCountEl.textContent = String(activeItems.length);
+    if (doneCountEl) doneCountEl.textContent = String(doneItems.length);
+
+    document.querySelectorAll("[data-adm-order-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.admOrderTab === state.adminOrdersTab);
+    });
+
+    const items = state.adminOrdersTab === "completed" ? doneItems : activeItems;
     if (!items.length) {
       list.innerHTML = "";
+      empty.innerHTML = `<p>${
+        state.adminOrdersTab === "completed"
+          ? "Hozircha tugallangan buyurtmalar yo‘q."
+          : "Faol buyurtmalar topilmadi."
+      }</p>`;
       empty.classList.remove("hidden");
       return;
     }
@@ -2172,6 +2194,111 @@
         if (btn) {
           btn.disabled = false;
           btn.textContent = "Yuborish";
+        }
+      }
+    });
+    // Admin orders Faol / Tugallanganlar tabs
+    document.querySelectorAll("[data-adm-order-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.adminOrdersTab = btn.dataset.admOrderTab || "active";
+        renderAdminOrders();
+      });
+    });
+
+    // Admin order edit modal (mandatory reason)
+    const closeOrderEditModal = () => {
+      document.getElementById("order-edit-modal")?.classList.add("hidden");
+    };
+    document.getElementById("close-oe-btn")?.addEventListener("click", closeOrderEditModal);
+    document.getElementById("cancel-oe-btn")?.addEventListener("click", closeOrderEditModal);
+    document.getElementById("admin-orders-list")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-edit-order]");
+      if (!btn) return;
+      const oid = Number(btn.dataset.editOrder);
+      const ord = (state.adminOrdersCache || []).find((o) => o.id === oid);
+      if (!ord) return;
+      document.getElementById("oe-order-id").value = String(ord.id);
+      document.getElementById("oe-name").value = ord.customer_name || "";
+      document.getElementById("oe-phone").value = ord.customer_phone || "";
+      document.getElementById("oe-address").value = ord.delivery_address || "";
+      document.getElementById("oe-payment").value = (ord.payment_method || "naqd").toLowerCase() === "karta" ? "karta" : "naqd";
+      document.getElementById("oe-reason").value = "";
+      const errEl = document.getElementById("oe-error");
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      const itemsBox = document.getElementById("oe-items-list");
+      itemsBox.innerHTML = (ord.items || [])
+        .map(
+          (it) => `
+          <div class="restock-row" data-oe-item-id="${it.id}">
+            <div>
+              <strong style="font-size:12px;">${escapeHtml(it.product_name)} (${escapeHtml(it.size)})</strong>
+              <div class="cart-item-meta">${formatUZS(it.unit_price)}</div>
+            </div>
+            <input type="number" class="oe-item-qty" min="0" max="500" value="${it.quantity}" />
+          </div>`
+        )
+        .join("");
+      document.getElementById("order-edit-modal").classList.remove("hidden");
+    });
+
+    document.getElementById("order-edit-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("oe-error");
+      const showOeErr = (msg) => {
+        if (errEl) {
+          errEl.textContent = msg;
+          errEl.classList.remove("hidden");
+        }
+        showToast(msg);
+      };
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+
+      const oid = Number(document.getElementById("oe-order-id").value);
+      const reason = (document.getElementById("oe-reason").value || "").trim();
+      if (reason.length < 3) {
+        showOeErr("Tahrirlash sababi (izoh) kiritilishi majburiy (kamida 3 belgi).");
+        return;
+      }
+
+      const items = Array.from(document.querySelectorAll("#oe-items-list .restock-row")).map((row) => ({
+        item_id: Number(row.dataset.oeItemId),
+        quantity: Number(row.querySelector(".oe-item-qty")?.value || 0),
+      }));
+
+      const btn = document.getElementById("oe-submit-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Saqlanmoqda...";
+      }
+      try {
+        await apiFetch(`/api/admin/orders/${oid}/edit`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            reason,
+            customer_name: document.getElementById("oe-name").value.trim(),
+            customer_phone: document.getElementById("oe-phone").value.trim(),
+            delivery_address: document.getElementById("oe-address").value.trim(),
+            payment_method: document.getElementById("oe-payment").value,
+            items,
+          }),
+        });
+        closeOrderEditModal();
+        const msg = `✅ Buyurtma #${oid} tahrirlandi va mijozga xabar yuborildi!`;
+        showToast(msg);
+        if (tg && typeof tg.showAlert === "function") tg.showAlert(msg);
+        await loadAdminOrders();
+      } catch (err) {
+        showOeErr(err.message || "Tahrirlashda xatolik yuz berdi.");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Saqlash";
         }
       }
     });

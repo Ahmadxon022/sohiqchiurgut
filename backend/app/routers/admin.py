@@ -16,6 +16,7 @@ from app.uploads import remove_uploaded_image, save_product_image
 from bot.notifications import (
     announce_restock_to_channels,
     broadcast_new_product_to_channels,
+    notify_customer_order_edited,
     notify_customer_order_note,
     notify_customer_order_status,
     notify_users_product_restocked,
@@ -1018,3 +1019,131 @@ async def admin_message_customer(
     )
     db.commit()
     return {"ok": True}
+
+
+class OrderEditItemIn(BaseModel):
+    item_id: int
+    quantity: int = Field(..., ge=0, le=500)
+
+
+class OrderEditIn(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=1000)
+    customer_name: Optional[str] = Field(default=None, min_length=2, max_length=160)
+    customer_phone: Optional[str] = Field(default=None, min_length=7, max_length=40)
+    delivery_address: Optional[str] = Field(default=None, min_length=3, max_length=300)
+    payment_method: Optional[str] = Field(default=None, max_length=40)
+    items: Optional[List[OrderEditItemIn]] = None
+
+
+@router.patch("/orders/{order_id}/edit", response_model=OrderOut)
+def admin_edit_order(
+    order_id: int,
+    payload: OrderEditIn,
+    background_tasks: BackgroundTasks,
+    admin_user: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Order:
+    reason = payload.reason.strip()
+    if len(reason) < 3:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tahrirlash sababi (izoh) kiritilishi majburiy (kamida 3 belgi).",
+        )
+
+    order = db.scalar(
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.user))
+        .where(Order.id == order_id)
+    )
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Buyurtma topilmadi.")
+
+    changes: List[str] = []
+    updated_product_ids: set[int] = set()
+
+    if payload.customer_name is not None and payload.customer_name.strip() != order.customer_name:
+        changes.append(f"Ism: {order.customer_name} → {payload.customer_name.strip()}")
+        order.customer_name = payload.customer_name.strip()
+    if payload.customer_phone is not None and payload.customer_phone.strip() != order.customer_phone:
+        changes.append(f"Tel: {order.customer_phone} → {payload.customer_phone.strip()}")
+        order.customer_phone = payload.customer_phone.strip()
+    if payload.delivery_address is not None and payload.delivery_address.strip() != order.delivery_address:
+        changes.append(f"Manzil: {order.delivery_address} → {payload.delivery_address.strip()}")
+        order.delivery_address = payload.delivery_address.strip()
+    if payload.payment_method is not None:
+        pm = payload.payment_method.strip().lower()
+        if pm in {"naqd", "karta"} and pm != order.payment_method:
+            changes.append(f"To‘lov: {order.payment_method} → {pm}")
+            order.payment_method = pm
+
+    if payload.items is not None:
+        items_by_id = {it.id: it for it in order.items}
+        for edit_it in payload.items:
+            oi = items_by_id.get(edit_it.item_id)
+            if oi is None:
+                continue
+            new_qty = int(edit_it.quantity)
+            old_qty = int(oi.quantity)
+            if new_qty == old_qty:
+                continue
+            delta = new_qty - old_qty  # positive means admin added more items -> subtract from stock
+            if oi.variant_id:
+                variant = db.get(ProductVariant, oi.variant_id)
+                if variant is not None and variant.stock is not None:
+                    if delta > 0 and delta > variant.stock:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=f"'{oi.product_name}' ({oi.size}) omborda faqat {variant.stock} dona qolgan.",
+                        )
+                    variant.stock = max(0, variant.stock - delta)
+                    db.add(variant)
+                    if variant.product_id:
+                        updated_product_ids.add(variant.product_id)
+
+            if new_qty <= 0:
+                changes.append(f"{oi.product_name} ({oi.size}): {old_qty} → o‘chirildi")
+                db.delete(oi)
+            else:
+                oi.quantity = new_qty
+                oi.subtotal = oi.unit_price * new_qty
+                db.add(oi)
+                changes.append(f"{oi.product_name} ({oi.size}): {old_qty} → {new_qty} dona")
+
+        db.flush()
+        db.refresh(order)
+        if not order.items:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Buyurtmada kamida bitta mahsulot qolishi kerak.",
+            )
+        old_total = int(order.total_amount or 0)
+        new_total = sum(int(x.subtotal) for x in order.items)
+        if new_total != old_total:
+            order.total_amount = new_total
+            changes.append(f"Jami: {old_total:,} → {new_total:,} so‘m".replace(",", " "))
+
+    changes_text = "\n".join(f"• {c}" for c in changes) if changes else "Ma’lumotlar yangilandi"
+    _log_admin_action(
+        db=db,
+        admin_user=admin_user,
+        action="order_edit",
+        order=order,
+        details=f"Buyurtma #{order.id} tahrirlandi. Sabab: {reason}. O‘zgarishlar: {'; '.join(changes) if changes else 'izoh'}",
+    )
+    db.commit()
+    db.refresh(order)
+
+    if order.user and order.user.telegram_id:
+        background_tasks.add_task(
+            notify_customer_order_edited,
+            order.user.telegram_id,
+            order.id,
+            reason,
+            changes_text,
+            order.total_amount,
+        )
+    if updated_product_ids:
+        for pid in updated_product_ids:
+            background_tasks.add_task(update_product_channel_posts, pid)
+
+    return order
