@@ -89,5 +89,49 @@ def get_payment_info(db: Session = Depends(get_db)):
     holder_row = db.get(AppSetting, "admin_card_holder")
     return {
         "card_number": (card_row.value if card_row and card_row.value else settings.admin_card_number) or "8600 0000 0000 0000",
-        "card_holder": (holder_row.value if holder_row and holder_row.value else settings.admin_card_holder) or "Sohiqchiurgut",
+        "card_holder": (holder_row.value if holder_row and holder_row.value else settings.admin_card_holder) or "Sochiqchi Urgut",
     }
+
+
+@router.get("/favorites")
+def list_my_favorites(
+    db: Session = Depends(get_db),
+    current_user=Depends(__import__("app.auth", fromlist=["get_current_user"]).get_current_user),
+):
+    from app.models import Favorite
+
+    ids = list(
+        db.scalars(select(Favorite.product_id).where(Favorite.user_id == current_user.id)).all()
+    )
+    return {"favorites": ids}
+
+
+@router.post("/favorites/{product_id}/toggle")
+def toggle_my_favorite(
+    product_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(__import__("app.auth", fromlist=["get_current_user"]).get_current_user),
+):
+    from app.models import Favorite
+
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mahsulot topilmadi.")
+
+    existing = db.scalar(
+        select(Favorite).where(
+            Favorite.user_id == current_user.id, Favorite.product_id == product_id
+        )
+    )
+    if existing is not None:
+        db.delete(existing)
+        is_fav = False
+    else:
+        db.add(Favorite(user_id=current_user.id, product_id=product_id))
+        is_fav = True
+    db.commit()
+
+    ids = list(
+        db.scalars(select(Favorite.product_id).where(Favorite.user_id == current_user.id)).all()
+    )
+    return {"product_id": product_id, "is_favorite": is_fav, "favorites": ids}

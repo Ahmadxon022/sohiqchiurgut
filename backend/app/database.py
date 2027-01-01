@@ -65,3 +65,8 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE orders ADD COLUMN handled_by_name VARCHAR(160)"))
             if "handled_by_username" not in cols:
                 conn.execute(text("ALTER TABLE orders ADD COLUMN handled_by_username VARCHAR(100)"))
+    if "product_variants" in inspector.get_table_names():
+        vcols = {c["name"] for c in inspector.get_columns("product_variants")}
+        if "stock" not in vcols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE product_variants ADD COLUMN stock INTEGER"))

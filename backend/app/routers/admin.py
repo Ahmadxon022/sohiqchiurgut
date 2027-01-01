@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import create_signed_token, get_optional_user, is_whitelisted_admin, require_admin
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.models import AuditLog, Order, OrderStatus, Product, ProductVariant, User, UserRole
+from app.models import AuditLog, BotChannel, Order, OrderStatus, Product, ProductVariant, User, UserRole
 from app.schemas import AdminCustomerOut, AdminStatsOut, AuditLogOut, OrderOut, OrderStatusUpdateIn, ProductOut
 from app.uploads import remove_uploaded_image, save_product_image
-from bot.notifications import notify_customer_order_status
+from bot.notifications import broadcast_new_product_to_channels, notify_customer_order_status
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -124,10 +124,26 @@ def _parse_variants(variants_json: str) -> List[dict]:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Har bir razmer nomi va 0 dan katta narxga ega bo'lishi kerak.",
             )
+        raw_stock = entry.get("stock", None)
+        stock_val: Optional[int] = None
+        if raw_stock is not None and str(raw_stock).strip() != "":
+            try:
+                stock_val = int(raw_stock)
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Mahsulot soni butun son bo'lishi kerak.",
+                )
+            if stock_val < 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Mahsulot soni manfiy bo'lishi mumkin emas.",
+                )
         parsed.append(
             {
                 "size": size[:60],
                 "price": price,
+                "stock": stock_val,
                 "is_available": bool(entry.get("is_available", True)),
             }
         )
@@ -284,6 +300,7 @@ def admin_list_products(
 
 @router.post("/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
 async def admin_create_product(
+    background_tasks: BackgroundTasks,
     name: str = Form(..., min_length=2, max_length=180),
     description: str = Form(default="", max_length=2000),
     category: str = Form(default="Sochiqlar", max_length=80),
@@ -323,11 +340,27 @@ async def admin_create_product(
     db.add(product)
     db.commit()
     db.refresh(product)
-    return db.scalar(
+
+    created = db.scalar(
         select(Product)
         .options(selectinload(Product.variants), selectinload(Product.image_rows))
         .where(Product.id == product.id)
     )
+    if created and created.is_active:
+        product_snapshot = {
+            "id": created.id,
+            "name": created.name,
+            "category": created.category,
+            "description": created.description,
+            "images": [r.image_url for r in sorted(created.image_rows, key=lambda x: x.sort_order)]
+            or ([created.image_url] if created.image_url else []),
+            "variants": [
+                {"size": v.size, "price": v.price, "stock": v.stock}
+                for v in created.variants
+            ],
+        }
+        background_tasks.add_task(broadcast_new_product_to_channels, product_snapshot)
+    return created
 
 
 @router.put("/products/{product_id}", response_model=ProductOut)
@@ -609,3 +642,24 @@ def admin_sales_history(
         )
 
     return sorted(days_map.values(), key=lambda d: d["date"], reverse=True)
+
+
+@router.get("/channels")
+def admin_list_channels(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    channels = list(
+        db.scalars(select(BotChannel).order_by(BotChannel.is_active.desc(), BotChannel.updated_at.desc())).all()
+    )
+    return [
+        {
+            "id": ch.id,
+            "chat_id": ch.chat_id,
+            "title": ch.title,
+            "username": ch.username,
+            "chat_type": ch.chat_type,
+            "is_active": ch.is_active,
+        }
+        for ch in channels
+    ]

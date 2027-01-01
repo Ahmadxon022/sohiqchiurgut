@@ -19,13 +19,7 @@
     search: "",
     selectedVariantByProduct: {},
     cart: loadCart(),
-    favIds: (() => {
-      try {
-        return JSON.parse(localStorage.getItem("sochiqchi_favs") || "[]");
-      } catch {
-        return [];
-      }
-    })(),
+    favIds: [],
     adminOrdersCache: [],
     adminCustomersCache: [],
     paymentInfo: { card_number: "8600 0000 0000 0000", card_holder: "Sochiqchi Urgut" },
@@ -61,6 +55,14 @@
   // ---------- Helpers ----------
   function formatUZS(amount) {
     return Number(amount || 0).toLocaleString("ru-RU").replace(/,/g, " ") + " so‘m";
+  }
+
+  function formatStockHtml(stock) {
+    if (stock === null || stock === undefined) return "";
+    if (Number(stock) <= 0) {
+      return `<span style="color:#f87171;font-weight:700;">❌ Tugagan</span>`;
+    }
+    return `<span style="color:#34d399;font-weight:600;">📦 Qolgan: ${Number(stock)} dona</span>`;
   }
 
   function escapeHtml(str) {
@@ -164,6 +166,7 @@
     if (tab === "adm-info") {
       loadAdminStats();
       loadAdminSettings();
+      loadAdminChannels();
       loadAdminHistory();
     }
   }
@@ -263,7 +266,20 @@
     return false;
   }
 
-  // ---------- Customer Catalog ----------
+  // ---------- Customer Favorites & Catalog ----------
+  async function loadFavorites() {
+    if (!state.initData && !state.sessionToken) {
+      state.favIds = [];
+      return;
+    }
+    try {
+      const ids = await apiFetch("/api/favorites");
+      state.favIds = Array.isArray(ids) ? ids : [];
+    } catch {
+      state.favIds = [];
+    }
+  }
+
   async function loadPaymentInfo() {
     try {
       state.paymentInfo = await apiFetch("/api/meta/payment-info");
@@ -372,9 +388,11 @@
                   .join("")}
               </div>
               <div class="product-footer">
+                <div class="cart-item-meta" id="stock-${p.id}" style="margin-bottom:2px;">${formatStockHtml(activeVariant.stock)}</div>
                 <div class="product-price" id="price-${p.id}">${formatUZS(activeVariant.price)}</div>
-                <button type="button" class="btn btn-primary btn-sm btn-block" data-add-prod="${p.id}">
-                  Savatchaga qo‘shish
+                <button type="button" class="btn btn-primary btn-sm btn-block" id="add-btn-${p.id}" data-add-prod="${p.id}"
+                  ${activeVariant.stock === 0 ? "disabled" : ""}>
+                  ${activeVariant.stock === 0 ? "Tugagan" : "Savatchaga qo‘shish"}
                 </button>
               </div>
             </div>
@@ -392,8 +410,20 @@
     if (!variant) return;
 
     const existing = state.cart.find((c) => c.product_id === product.id && c.variant_id === variant.id);
+    const nextQty = (existing ? existing.quantity : 0) + 1;
+    if (variant.stock !== null && variant.stock !== undefined) {
+      if (variant.stock <= 0) {
+        showToast("Bu mahsulot hozircha tugagan.");
+        return;
+      }
+      if (nextQty > variant.stock) {
+        showToast(`Omborda faqat ${variant.stock} dona qolgan.`);
+        return;
+      }
+    }
+
     if (existing) {
-      existing.quantity += 1;
+      existing.quantity = nextQty;
     } else {
       state.cart.push({
         product_id: product.id,
@@ -752,6 +782,41 @@
     }
   }
 
+  async function loadAdminChannels() {
+    const list = document.getElementById("admin-channels-list");
+    const empty = document.getElementById("admin-channels-empty");
+    if (!list || !empty) return;
+    try {
+      const channels = await apiFetch("/api/admin/channels");
+      if (!channels.length) {
+        list.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+      empty.classList.add("hidden");
+      list.innerHTML = channels
+        .map(
+          (ch) => `
+          <div class="card">
+            <div class="order-card-top">
+              <strong>📢 ${escapeHtml(ch.title || ch.username || ch.chat_id)}</strong>
+              <span class="status-badge ${ch.is_active ? "status-completed" : "status-rejected"}">
+                ${ch.is_active ? "Faol" : "O‘chirilgan"}
+              </span>
+            </div>
+            <div class="cart-item-meta">
+              ${ch.username ? `@${escapeHtml(ch.username)} · ` : ""}ID: <code>${escapeHtml(ch.chat_id)}</code> · ${escapeHtml(ch.chat_type || "channel")}
+            </div>
+          </div>
+        `
+        )
+        .join("");
+    } catch (err) {
+      list.innerHTML = `<div class="alert alert-warning">${escapeHtml(err.message)}</div>`;
+      empty.classList.add("hidden");
+    }
+  }
+
   function renderAdminOrders() {
     const list = document.getElementById("admin-orders-list");
     const empty = document.getElementById("admin-orders-empty");
@@ -791,13 +856,15 @@
     }
   }
 
-  function addVariantRow(size = "", price = "") {
+  function addVariantRow(size = "", price = "", stock = "") {
     const container = document.getElementById("variants-container");
     const row = document.createElement("div");
     row.className = "variant-row";
+    const stockVal = stock === null || stock === undefined ? "" : String(stock);
     row.innerHTML = `
       <input type="text" class="var-size" placeholder="50x90 sm" value="${escapeHtml(size)}" required />
-      <input type="number" class="var-price" placeholder="45000" min="1" value="${escapeHtml(price)}" required />
+      <input type="number" class="var-price" placeholder="Narxi" min="1" value="${escapeHtml(price)}" required />
+      <input type="number" class="var-stock" placeholder="Soni" min="0" value="${escapeHtml(stockVal)}" />
       <button type="button" class="btn btn-danger btn-sm remove-var-btn" aria-label="O‘chirish">✕</button>
     `;
     row.querySelector(".remove-var-btn").addEventListener("click", () => {
@@ -816,8 +883,8 @@
     document.getElementById("prod-cancel-edit").classList.add("hidden");
     const container = document.getElementById("variants-container");
     container.innerHTML = "";
-    addVariantRow("50x90 sm", "45000");
-    addVariantRow("70x140 sm", "95000");
+    addVariantRow("50x90 sm", "45000", "");
+    addVariantRow("70x140 sm", "95000", "");
   }
 
   async function loadAdminProducts() {
@@ -838,6 +905,17 @@
           (p) => {
             const imgs = (p.images && p.images.length) ? p.images : (p.image_url ? [p.image_url] : []);
             const src = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
+            const varsHtml = (p.variants || [])
+              .map((v) => {
+                const st =
+                  v.stock === null || v.stock === undefined
+                    ? ""
+                    : v.stock <= 0
+                      ? " (tugagan)"
+                      : ` (${v.stock} dona)`;
+                return `${escapeHtml(v.size)}: ${formatUZS(v.price)}${st}`;
+              })
+              .join(" | ");
             return `
           <div class="admin-product-item ${p.is_active ? "" : "inactive"}">
             <div style="display:flex;gap:10px;align-items:center;flex:1;">
@@ -848,7 +926,7 @@
                 <strong data-open-admin-prod="${p.id}" style="cursor:pointer;">${escapeHtml(p.name)}</strong>
                 <div class="cart-item-meta">
                   ${escapeHtml(p.category)} · ${p.is_active ? "Faol" : "Nofaol"}${imgs.length > 1 ? ` · 🖼 ${imgs.length}` : ""}<br/>
-                  ${(p.variants || []).map((v) => `${escapeHtml(v.size)}: ${formatUZS(v.price)}`).join(" | ")}
+                  ${varsHtml}
                 </div>
               </div>
             </div>
@@ -913,7 +991,17 @@
         state.selectedVariantByProduct[prodId] = varId;
         const product = state.products.find((p) => p.id === prodId);
         const variant = product?.variants.find((v) => v.id === varId);
-        if (variant) document.getElementById(`price-${prodId}`).textContent = formatUZS(variant.price);
+        if (variant) {
+          document.getElementById(`price-${prodId}`).textContent = formatUZS(variant.price);
+          const stockEl = document.getElementById(`stock-${prodId}`);
+          if (stockEl) stockEl.innerHTML = formatStockHtml(variant.stock);
+          const addBtn = document.getElementById(`add-btn-${prodId}`);
+          if (addBtn) {
+            const out = variant.stock !== null && variant.stock !== undefined && Number(variant.stock) <= 0;
+            addBtn.disabled = out;
+            addBtn.textContent = out ? "Tugagan" : "Savatchaga qo‘shish";
+          }
+        }
         pill.parentElement.querySelectorAll(".size-pill").forEach((x) => x.classList.remove("active"));
         pill.classList.add("active");
         return;
@@ -953,6 +1041,8 @@
           localStorage.setItem("sohiqchiurgut_session", res.session_token);
         }
         document.getElementById("register-modal").classList.add("hidden");
+        await loadFavorites();
+        renderCatalog();
         showToast("Muvaffaqiyatli ro‘yxatdan o‘tdingiz!");
       } catch (err) {
         showToast(err.message);
@@ -1114,6 +1204,7 @@
     document.getElementById("admin-refresh-info")?.addEventListener("click", () => {
       loadAdminStats();
       loadAdminSettings();
+      loadAdminChannels();
       loadAdminHistory();
     });
 
@@ -1145,11 +1236,15 @@
       e.preventDefault();
       const editId = document.getElementById("prod-edit-id").value;
       const variants = Array.from(document.querySelectorAll("#variants-container .variant-row"))
-        .map((r) => ({
-          size: r.querySelector(".var-size").value.trim(),
-          price: Number(r.querySelector(".var-price").value),
-          is_available: true,
-        }))
+        .map((r) => {
+          const rawStock = (r.querySelector(".var-stock")?.value || "").trim();
+          return {
+            size: r.querySelector(".var-size").value.trim(),
+            price: Number(r.querySelector(".var-price").value),
+            stock: rawStock === "" ? null : Number(rawStock),
+            is_available: true,
+          };
+        })
         .filter((v) => v.size && v.price > 0);
 
       if (!variants.length) {
@@ -1177,7 +1272,7 @@
           showToast("Mahsulot yangilandi!");
         } else {
           await apiFetch("/api/admin/products", { method: "POST", body: fd });
-          showToast("Yangi mahsulot qo‘shildi!");
+          showToast("Yangi mahsulot qo‘shildi va kanallarga yuborildi!");
         }
         resetProductForm();
         switchTab("adm-products");
@@ -1202,7 +1297,7 @@
 
         const container = document.getElementById("variants-container");
         container.innerHTML = "";
-        (prod.variants || []).forEach((v) => addVariantRow(v.size, v.price));
+        (prod.variants || []).forEach((v) => addVariantRow(v.size, v.price, v.stock));
         if (!container.children.length) addVariantRow();
         switchTab("adm-add");
         return;
@@ -1316,6 +1411,13 @@
       if (activeVar) {
         state.selectedVariantByProduct[p.id] = activeVar.id;
         document.getElementById("pd-price").textContent = formatUZS(activeVar.price);
+        const pdStock = document.getElementById("pd-stock");
+        if (pdStock) pdStock.innerHTML = formatStockHtml(activeVar.stock);
+        if (addBtn && !isAdminView) {
+          const out = activeVar.stock !== null && activeVar.stock !== undefined && Number(activeVar.stock) <= 0;
+          addBtn.disabled = out;
+          addBtn.textContent = out ? "Tugagan" : "Savatchaga qo‘shish";
+        }
       }
 
       const sizesEl = document.getElementById("pd-sizes");
@@ -1392,7 +1494,17 @@
       const varId = Number(pill.dataset.pdVar);
       state.selectedVariantByProduct[pdProduct.id] = varId;
       const variant = (pdProduct.variants || []).find((v) => v.id === varId);
-      if (variant) document.getElementById("pd-price").textContent = formatUZS(variant.price);
+      if (variant) {
+        document.getElementById("pd-price").textContent = formatUZS(variant.price);
+        const pdStock = document.getElementById("pd-stock");
+        if (pdStock) pdStock.innerHTML = formatStockHtml(variant.stock);
+        const addBtn = document.getElementById("pd-add-btn");
+        if (addBtn && !addBtn.classList.contains("hidden")) {
+          const out = variant.stock !== null && variant.stock !== undefined && Number(variant.stock) <= 0;
+          addBtn.disabled = out;
+          addBtn.textContent = out ? "Tugagan" : "Savatchaga qo‘shish";
+        }
+      }
       document.querySelectorAll("#pd-sizes .size-pill").forEach((x) => x.classList.remove("active"));
       pill.classList.add("active");
     });
@@ -1403,26 +1515,25 @@
       document.getElementById("product-detail-modal").classList.add("hidden");
     });
 
-    // Favorites heart toggle
-    document.getElementById("catalog-grid").addEventListener("click", (e) => {
+    // Favorites heart toggle (per-user via backend DB)
+    document.getElementById("catalog-grid").addEventListener("click", async (e) => {
       const favBtn = e.target.closest("[data-fav-prod]");
       if (!favBtn) return;
       e.stopPropagation();
+      if (!state.initData && !state.sessionToken) {
+        showToast("Sevimlilarga qo‘shish uchun avval ro‘yxatdan o‘ting.");
+        document.getElementById("register-modal").classList.remove("hidden");
+        return;
+      }
       const pid = Number(favBtn.dataset.favProd);
-      const idx = state.favIds.indexOf(pid);
-      if (idx >= 0) {
-        state.favIds.splice(idx, 1);
-        showToast("Sevimlilardan olib tashlandi");
-      } else {
-        state.favIds.push(pid);
-        showToast("❤️ Sevimlilarga qo‘shildi!");
-      }
       try {
-        localStorage.setItem("sochiqchi_favs", JSON.stringify(state.favIds));
-      } catch {
-        // ignore
+        const res = await apiFetch(`/api/favorites/${pid}/toggle`, { method: "POST" });
+        state.favIds = Array.isArray(res.favorites) ? res.favorites : state.favIds;
+        showToast(res.is_favorite ? "❤️ Sevimlilarga qo‘shildi!" : "Sevimlilardan olib tashlandi");
+        renderCatalog();
+      } catch (err) {
+        showToast(err.message);
       }
-      renderCatalog();
     });
 
     // Clear cart button
@@ -1467,12 +1578,14 @@
       state.adminToken = "";
       state.user = null;
       state.cart = [];
+      state.favIds = [];
       localStorage.removeItem("sohiqchiurgut_session");
       localStorage.removeItem("sohiqchiurgut_admin_token");
       localStorage.removeItem("sohiqchiurgut_cart");
       updateCartBadge();
       showToast("Akkauntdan chiqildi");
       switchTab("catalog");
+      renderCatalog();
       document.getElementById("register-modal").classList.remove("hidden");
     });
 
@@ -1553,7 +1666,7 @@
 
     const [isAdmin] = await Promise.all([initAuth(), loadPaymentInfo()]);
     if (!isAdmin) {
-      await Promise.all([loadFilters(), loadCatalog()]);
+      await Promise.all([loadFavorites(), loadFilters(), loadCatalog()]);
     }
   }
 

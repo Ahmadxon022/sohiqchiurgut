@@ -161,3 +161,96 @@ async def push_admin_keyboard_to_user(admin_telegram_id: int) -> None:
         )
     except Exception as exc:
         logger.warning("Admin tugmalarini (%s) yuborib bo'lmadi: %s", admin_telegram_id, exc)
+
+
+async def broadcast_new_product_to_channels(product_data: Dict[str, Any]) -> None:
+    """Send newly created product photos, details, stock, and bot link to all active channels where the bot is admin."""
+    from pathlib import Path
+    from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
+    from app.models import BotChannel, StoredFile
+
+    bot = get_bot()
+    if bot is None:
+        return
+
+    settings = get_settings()
+    bot_username = (settings.bot_username or "Sochiqchiurgutbot").lstrip("@")
+    bot_link = f"https://t.me/{bot_username}"
+
+    with SessionLocal() as db:
+        channels = list(
+            db.scalars(select(BotChannel).where(BotChannel.is_active.is_(True))).all()
+        )
+        if not channels:
+            logger.info("Bot admin bo'lgan faol kanallar topilmadi — e'lon yuborilmadi.")
+            return
+
+        # Resolve image bytes (disk first, then PostgreSQL StoredFile)
+        media_items: list[tuple[str, bytes]] = []
+        for url in (product_data.get("images") or [])[:5]:
+            if not url or not url.startswith("/uploads/"):
+                continue
+            fname = Path(url).name
+            disk_path = settings.upload_path / fname
+            if disk_path.exists() and disk_path.is_file():
+                media_items.append((fname, disk_path.read_bytes()))
+            else:
+                sf = db.get(StoredFile, fname)
+                if sf is not None and sf.data:
+                    media_items.append((fname, sf.data))
+
+    variant_lines = []
+    for v in product_data.get("variants") or []:
+        stock = v.get("stock")
+        stock_txt = f" — 📦 {stock} dona" if stock is not None else ""
+        variant_lines.append(
+            f"• <b>{html.escape(str(v['size']))}</b>: <b>{format_uzs(int(v['price']))}</b>{stock_txt}"
+        )
+
+    desc = html.escape(str(product_data.get("description") or "").strip())
+    desc_block = f"\n📝 {desc}\n" if desc else "\n"
+    caption = (
+        f"🆕 <b>{html.escape(str(product_data['name']))}</b>\n"
+        f"🏷 {html.escape(str(product_data.get('category') or 'Sochiqlar'))}\n"
+        f"{desc_block}\n"
+        f"<b>Razmer va narxlar:</b>\n"
+        + "\n".join(variant_lines)
+        + f"\n\n🛍 Buyurtma berish: @{bot_username}"
+    )
+
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="🛍 Buyurtma berish", url=bot_link)]]
+    )
+
+    for ch in channels:
+        try:
+            if len(media_items) >= 2:
+                group = [
+                    InputMediaPhoto(
+                        media=BufferedInputFile(raw, filename=fname),
+                        caption=caption if idx == 0 else None,
+                    )
+                    for idx, (fname, raw) in enumerate(media_items)
+                ]
+                await bot.send_media_group(chat_id=ch.chat_id, media=group)
+                await bot.send_message(
+                    chat_id=ch.chat_id,
+                    text=f"👆 <b>{html.escape(str(product_data['name']))}</b> — buyurtma uchun tugmani bosing:",
+                    reply_markup=kb,
+                )
+            elif len(media_items) == 1:
+                fname, raw = media_items[0]
+                await bot.send_photo(
+                    chat_id=ch.chat_id,
+                    photo=BufferedInputFile(raw, filename=fname),
+                    caption=caption,
+                    reply_markup=kb,
+                )
+            else:
+                await bot.send_message(
+                    chat_id=ch.chat_id,
+                    text=caption,
+                    reply_markup=kb,
+                )
+        except Exception as exc:
+            logger.warning("Kanalga (%s) mahsulot yuborib bo'lmadi: %s", ch.chat_id, exc)

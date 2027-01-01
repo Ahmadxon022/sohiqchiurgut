@@ -33,6 +33,7 @@ class UserRegisterIn(BaseModel):
 class ProductVariantIn(BaseModel):
     size: str = Field(..., min_length=1, max_length=60)
     price: int = Field(..., gt=0, le=100_000_000)
+    stock: Optional[int] = Field(default=None, ge=0, le=1_000_000)
     is_available: bool = True
 
     @field_validator("size")
@@ -47,6 +48,7 @@ class ProductVariantOut(BaseModel):
     id: int
     size: str
     price: int
+    stock: Optional[int] = None
     is_available: bool
 
 

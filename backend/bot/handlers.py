@@ -1182,3 +1182,38 @@ async def admin_update_status_cb(callback: CallbackQuery) -> None:
     await callback.answer("Yangilandi!")
     if customer_tg_id:
         await notify_customer_order_status(customer_tg_id, order_id, new_status, total)
+
+
+@router.my_chat_member()
+async def track_bot_channel_membership(event) -> None:
+    """Automatically register/deactivate channels or groups when the bot becomes/leaves admin."""
+    from app.models import BotChannel
+
+    chat = event.chat
+    if chat.type not in ("channel", "supergroup", "group"):
+        return
+
+    new_status = getattr(event.new_chat_member, "status", "")
+    is_admin = new_status in ("administrator", "creator")
+
+    with SessionLocal() as db:
+        row = db.get(BotChannel, chat.id)
+        if is_admin:
+            if row is None:
+                db.add(
+                    BotChannel(
+                        chat_id=chat.id,
+                        title=chat.title or str(chat.id),
+                        username=chat.username,
+                        is_active=True,
+                    )
+                )
+            else:
+                row.title = chat.title or row.title
+                row.username = chat.username
+                row.is_active = True
+            logger.info("Kanal/guruh ulandi: %s (%s)", chat.title, chat.id)
+        elif row is not None:
+            row.is_active = False
+            logger.info("Kanal/guruh uzildi: %s (%s)", chat.title, chat.id)
+        db.commit()

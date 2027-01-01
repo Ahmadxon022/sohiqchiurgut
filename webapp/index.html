@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=7" />
+  <link rel="stylesheet" href="/css/styles.css?v=8" />
 </head>
 <body>
   <div id="app">
@@ -202,7 +202,7 @@
           </label>
           <div class="field">
             <div class="variants-header">
-              <span>Razmerlar va narxlar (so‘m) *</span>
+              <span>Razmer, narx (so‘m) va soni *</span>
               <button type="button" id="add-variant-btn" class="btn btn-ghost btn-sm">+ Razmer</button>
             </div>
             <div id="variants-container" class="variants-list"></div>
@@ -253,6 +253,12 @@
           </label>
           <button type="submit" class="btn btn-primary btn-sm">Karta ma’lumotlarini saqlash</button>
         </form>
+
+        <h3 class="subsection-title" style="margin-top:18px;">📢 Ulangan kanallar (avto-post)</h3>
+        <div id="admin-channels-list" class="orders-list"></div>
+        <div id="admin-channels-empty" class="empty-state hidden">
+          <p>Hozircha ulangan kanal yo‘q. Botni (<strong>@Sochiqchiurgutbot</strong>) kanalingizga admin qilib qo‘shing — yangi mahsulotlar avtomatik joylanadi.</p>
+        </div>
 
         <h3 class="subsection-title" style="margin-top:18px;">🕒 Tarix (Kim nima qildi)</h3>
         <div id="admin-history-list" class="orders-list"></div>
@@ -436,6 +442,7 @@
       <p class="cart-item-meta" style="text-align:center;margin:0 0 8px;">Rasmni kattalashtirish uchun ustiga bosing</p>
       <div id="pd-desc" class="muted" style="margin-bottom:8px;"></div>
       <div id="pd-sizes" class="size-pills" style="margin-bottom:10px;"></div>
+      <div id="pd-stock" class="cart-item-meta" style="margin-bottom:8px;"></div>
       <div class="summary-row total" style="margin-bottom:10px;">
         <span>Narxi:</span>
         <strong id="pd-price">0 so‘m</strong>
@@ -461,6 +468,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=7"></script>
+  <script src="/js/app.js?v=8"></script>
 </body>
 </html>

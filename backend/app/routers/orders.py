@@ -112,6 +112,20 @@ def create_order(
                 detail=f"'{product.name}' uchun tanlangan razmer mavjud emas.",
             )
 
+        if variant.stock is not None:
+            if item.quantity > variant.stock:
+                msg = (
+                    f"'{product.name}' ({variant.size}) omborda tugagan."
+                    if variant.stock <= 0
+                    else f"'{product.name}' ({variant.size}) dan omborda faqat {variant.stock} dona qolgan."
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=msg,
+                )
+            variant.stock -= item.quantity
+            db.add(variant)
+
         subtotal = variant.price * item.quantity
         total_amount += subtotal
         order_items.append(
