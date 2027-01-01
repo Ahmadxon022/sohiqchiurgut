@@ -804,8 +804,11 @@
                 ${ch.is_active ? "Faol" : "O‘chirilgan"}
               </span>
             </div>
-            <div class="cart-item-meta">
-              ${ch.username ? `@${escapeHtml(ch.username)} · ` : ""}ID: <code>${escapeHtml(ch.chat_id)}</code> · ${escapeHtml(ch.chat_type || "channel")}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+              <div class="cart-item-meta">
+                ${ch.username ? `@${escapeHtml(ch.username)} · ` : ""}ID: <code>${escapeHtml(ch.chat_id)}</code>
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" data-delete-channel="${ch.chat_id}">Uzish</button>
             </div>
           </div>
         `
@@ -931,6 +934,7 @@
               </div>
             </div>
             <div class="order-actions" style="flex-direction:column;align-items:stretch;">
+              <button type="button" class="btn btn-primary btn-sm" data-broadcast-prod="${p.id}">📢 Kanalga</button>
               <button type="button" class="btn btn-ghost btn-sm" data-edit-prod="${p.id}">Tahrirlash</button>
               <button type="button" class="btn btn-danger btn-sm" data-delete-prod="${p.id}">O‘chirish</button>
             </div>
@@ -1281,8 +1285,23 @@
       }
     });
 
-    // Admin product list: edit & delete
+    // Admin product list: broadcast, edit & delete
     document.getElementById("admin-products-list").addEventListener("click", async (e) => {
+      const bcBtn = e.target.closest("[data-broadcast-prod]");
+      if (bcBtn) {
+        const id = Number(bcBtn.dataset.broadcastProd);
+        bcBtn.disabled = true;
+        try {
+          const res = await apiFetch(`/api/admin/products/${id}/broadcast`, { method: "POST" });
+          showToast(`📢 ${res.channels_count || 1} ta kanalga yuborildi!`);
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          bcBtn.disabled = false;
+        }
+        return;
+      }
+
       const editBtn = e.target.closest("[data-edit-prod]");
       if (editBtn) {
         const prod = state.adminProducts.find((p) => p.id === Number(editBtn.dataset.editProd));
@@ -1352,6 +1371,37 @@
         });
         state.paymentInfo = { card_number: res.card_number, card_holder: res.card_holder };
         showToast("Karta ma’lumotlari yangilandi!");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Admin manual channel connect & disconnect
+    document.getElementById("admin-channel-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("adm-channel-input");
+      const val = (input?.value || "").trim();
+      if (!val) return;
+      try {
+        const res = await apiFetch("/api/admin/channels", {
+          method: "POST",
+          body: JSON.stringify({ chat: val }),
+        });
+        input.value = "";
+        showToast(`✅ Kanal ulandi: ${res.title || res.username || res.chat_id}`);
+        loadAdminChannels();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.getElementById("admin-channels-list")?.addEventListener("click", async (e) => {
+      const delBtn = e.target.closest("[data-delete-channel]");
+      if (!delBtn) return;
+      try {
+        await apiFetch(`/api/admin/channels/${delBtn.dataset.deleteChannel}`, { method: "DELETE" });
+        showToast("Kanal uzildi.");
+        loadAdminChannels();
       } catch (err) {
         showToast(err.message);
       }

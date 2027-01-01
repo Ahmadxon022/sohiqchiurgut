@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=8" />
+  <link rel="stylesheet" href="/css/styles.css?v=9" />
 </head>
 <body>
   <div id="app">
@@ -205,6 +205,12 @@
               <span>Razmer, narx (so‘m) va soni *</span>
               <button type="button" id="add-variant-btn" class="btn btn-ghost btn-sm">+ Razmer</button>
             </div>
+            <div class="variant-labels">
+              <span>Razmer</span>
+              <span>Narx (so‘m)</span>
+              <span>Soni (dona)</span>
+              <span></span>
+            </div>
             <div id="variants-container" class="variants-list"></div>
           </div>
           <div class="form-actions">
@@ -255,9 +261,16 @@
         </form>
 
         <h3 class="subsection-title" style="margin-top:18px;">📢 Ulangan kanallar (avto-post)</h3>
+        <form id="admin-channel-form" class="card form-card" style="margin-bottom:10px;">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="text" id="adm-channel-input" required placeholder="@kanal_username yoki -100..." style="flex:1;min-width:0;" />
+            <button type="submit" class="btn btn-primary btn-sm">+ Ulash</button>
+          </div>
+          <span class="cart-item-meta">Avval <strong>@Sochiqchiurgutbot</strong> ni kanalga admin qiling, so‘ng shu yerga kanal username yoki ID sini kiriting.</span>
+        </form>
         <div id="admin-channels-list" class="orders-list"></div>
         <div id="admin-channels-empty" class="empty-state hidden">
-          <p>Hozircha ulangan kanal yo‘q. Botni (<strong>@Sochiqchiurgutbot</strong>) kanalingizga admin qilib qo‘shing — yangi mahsulotlar avtomatik joylanadi.</p>
+          <p>Hozircha ulangan kanal yo‘q.</p>
         </div>
 
         <h3 class="subsection-title" style="margin-top:18px;">🕒 Tarix (Kim nima qildi)</h3>
@@ -468,6 +481,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=8"></script>
+  <script src="/js/app.js?v=9"></script>
 </body>
 </html>

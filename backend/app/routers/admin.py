@@ -650,16 +650,151 @@ def admin_list_channels(
     db: Session = Depends(get_db),
 ):
     channels = list(
-        db.scalars(select(BotChannel).order_by(BotChannel.is_active.desc(), BotChannel.updated_at.desc())).all()
+        db.scalars(select(BotChannel).order_by(BotChannel.is_active.desc(), BotChannel.added_at.desc())).all()
     )
     return [
         {
-            "id": ch.id,
             "chat_id": ch.chat_id,
             "title": ch.title,
             "username": ch.username,
-            "chat_type": ch.chat_type,
             "is_active": ch.is_active,
+            "added_at": ch.added_at.isoformat() if ch.added_at else None,
         }
         for ch in channels
     ]
+
+
+class AdminChannelAddIn(BaseModel):
+    chat: str = Field(..., min_length=2, max_length=120)
+
+
+@router.post("/channels")
+async def admin_add_channel(
+    payload: AdminChannelAddIn,
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from bot.bot import get_bot
+
+    raw = payload.chat.strip()
+    if raw.startswith("https://t.me/"):
+        raw = "@" + raw.removeprefix("https://t.me/").split("/")[0].split("?")[0]
+    elif raw.startswith("t.me/"):
+        raw = "@" + raw.removeprefix("t.me/").split("/")[0].split("?")[0]
+
+    target: int | str = int(raw) if raw.lstrip("-").isdigit() else (raw if raw.startswith("@") else f"@{raw}")
+
+    bot = get_bot()
+    if bot is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Bot sozlanmagan (BOT_TOKEN yo'q).",
+        )
+
+    try:
+        chat = await bot.get_chat(target)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Kanal topilmadi yoki bot kanalga qo'shilmagan: {exc}",
+        )
+
+    if chat.type not in ("channel", "supergroup", "group"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Faqat kanal yoki guruh qo'shish mumkin.",
+        )
+
+    try:
+        me = await bot.get_me()
+        member = await bot.get_chat_member(chat.id, me.id)
+        if member.status not in ("administrator", "creator"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bot bu kanalda ADMIN emas! Avval @Sochiqchiurgutbot ni kanalga admin qilib qo'shing.",
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Bot huquqini tekshirib bo'lmadi: {exc}",
+        )
+
+    row = db.get(BotChannel, chat.id)
+    if row is None:
+        row = BotChannel(
+            chat_id=chat.id,
+            title=chat.title or str(chat.id),
+            username=chat.username,
+            is_active=True,
+        )
+        db.add(row)
+    else:
+        row.title = chat.title or row.title
+        row.username = chat.username
+        row.is_active = True
+    db.commit()
+    db.refresh(row)
+
+    return {
+        "ok": True,
+        "chat_id": row.chat_id,
+        "title": row.title,
+        "username": row.username,
+        "is_active": row.is_active,
+    }
+
+
+@router.delete("/channels/{chat_id}")
+def admin_delete_channel(
+    chat_id: int,
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(BotChannel, chat_id)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Kanal topilmadi.")
+    db.delete(row)
+    db.commit()
+    return {"ok": True, "deleted_chat_id": chat_id}
+
+
+@router.post("/products/{product_id}/broadcast")
+def admin_broadcast_product(
+    product_id: int,
+    background_tasks: BackgroundTasks,
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    product = db.scalar(
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .where(Product.id == product_id)
+    )
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mahsulot topilmadi.")
+
+    active_channels = db.scalar(
+        select(func.count(BotChannel.chat_id)).where(BotChannel.is_active.is_(True))
+    ) or 0
+    if active_channels == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Hozircha ulangan faol kanal yo'q. Ma'lumotlar bo'limidan kanalni ulang.",
+        )
+
+    product_snapshot = {
+        "id": product.id,
+        "name": product.name,
+        "category": product.category,
+        "description": product.description,
+        "images": [r.image_url for r in sorted(product.image_rows, key=lambda x: x.sort_order)]
+        or ([product.image_url] if product.image_url else []),
+        "variants": [
+            {"size": v.size, "price": v.price, "stock": v.stock}
+            for v in product.variants
+        ],
+    }
+    background_tasks.add_task(broadcast_new_product_to_channels, product_snapshot)
+    return {"ok": True, "channels_count": active_channels}
