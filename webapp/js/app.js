@@ -884,6 +884,11 @@
     document.getElementById("prod-desc").value = "";
     document.getElementById("prod-image").value = "";
     document.getElementById("prod-cancel-edit").classList.add("hidden");
+    const statusBox = document.getElementById("prod-form-status");
+    if (statusBox) {
+      statusBox.textContent = "";
+      statusBox.classList.add("hidden");
+    }
     const container = document.getElementById("variants-container");
     container.innerHTML = "";
     addVariantRow("50x90 sm", "45000", "");
@@ -1238,7 +1243,27 @@
 
     document.getElementById("admin-product-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = document.getElementById("prod-submit-btn");
+      const statusBox = document.getElementById("prod-form-status");
+      const showFormErr = (msg) => {
+        if (statusBox) {
+          statusBox.textContent = msg;
+          statusBox.classList.remove("hidden");
+        }
+        showToast(msg);
+      };
+      if (statusBox) {
+        statusBox.textContent = "";
+        statusBox.classList.add("hidden");
+      }
+
       const editId = document.getElementById("prod-edit-id").value;
+      const nameVal = document.getElementById("prod-name").value.trim();
+      if (nameVal.length < 2) {
+        showFormErr("Mahsulot nomi kamida 2 ta belgidan iborat bo‘lishi kerak.");
+        return;
+      }
+
       const variants = Array.from(document.querySelectorAll("#variants-container .variant-row"))
         .map((r) => {
           const rawStock = (r.querySelector(".var-stock")?.value || "").trim();
@@ -1252,36 +1277,52 @@
         .filter((v) => v.size && v.price > 0);
 
       if (!variants.length) {
-        showToast("Kamida bitta razmer va narx kiriting.");
+        showFormErr("Kamida bitta razmer va 0 dan katta narx kiriting.");
+        return;
+      }
+
+      const imgInput = document.getElementById("prod-image");
+      if (imgInput.files && imgInput.files.length > 5) {
+        showFormErr("Maksimal 5 ta rasm tanlash mumkin!");
         return;
       }
 
       const fd = new FormData();
-      fd.append("name", document.getElementById("prod-name").value.trim());
+      fd.append("name", nameVal);
       fd.append("category", document.getElementById("prod-category").value.trim() || "Sochiqlar");
       fd.append("description", document.getElementById("prod-desc").value.trim());
       fd.append("variants", JSON.stringify(variants));
-      const imgInput = document.getElementById("prod-image");
-      if (imgInput.files && imgInput.files.length > 5) {
-        showToast("Maksimal 5 ta rasm tanlash mumkin!");
-        return;
-      }
       if (imgInput.files && imgInput.files.length) {
         Array.from(imgInput.files).slice(0, 5).forEach((f) => fd.append("images", f));
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saqlanmoqda...";
       }
 
       try {
         if (editId) {
           await apiFetch(`/api/admin/products/${editId}`, { method: "PUT", body: fd });
-          showToast("Mahsulot yangilandi!");
+          const msg = "✅ Mahsulot yangilandi!";
+          showToast(msg);
+          if (tg && typeof tg.showAlert === "function") tg.showAlert(msg);
         } else {
           await apiFetch("/api/admin/products", { method: "POST", body: fd });
-          showToast("Yangi mahsulot qo‘shildi va kanallarga yuborildi!");
+          const msg = "✅ Mahsulot qo‘shildi!";
+          showToast(msg);
+          if (tg && typeof tg.showAlert === "function") tg.showAlert(msg);
         }
         resetProductForm();
         switchTab("adm-products");
+        await loadAdminProducts();
       } catch (err) {
-        showToast(err.message);
+        showFormErr(err.message || "Saqlashda xatolik yuz berdi.");
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Saqlash";
+        }
       }
     });
 
