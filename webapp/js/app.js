@@ -434,79 +434,47 @@
       return list;
     };
 
-    const getVariantsForColor = (variants, color) =>
-      variants.filter((v) => ((v.color || "").trim() || "Boshqa") === color);
-
-    const buildSizePillsHtml = (prodId, list, activeId) =>
-      list
-        .map((v) => {
-          const vOut = v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0;
-          return `
-            <button type="button" class="size-pill ${v.id === activeId ? "active" : ""} ${vOut ? "out-of-stock" : ""}"
-              data-prod="${prodId}" data-var="${v.id}">
-              <span>${escapeHtml(v.size)}</span>
-            </button>`;
-        })
-        .join("");
+    if (window._catalogSlideTimer) {
+      clearInterval(window._catalogSlideTimer);
+      window._catalogSlideTimer = null;
+    }
+    window._catalogSlides = {};
 
     grid.innerHTML = items
       .map((p) => {
         const variants = (p.variants || []).filter((v) => v.is_available);
         if (!variants.length) return "";
         const colors = getProductColors(variants);
-        let activeColor = "";
-        let visibleVariants = variants;
-        let activeVariant = variants.find((v) => v.id === state.selectedVariantByProduct[p.id]) || variants[0];
-
-        if (colors.length > 0) {
-          const savedColor = state.selectedColorByProduct[p.id];
-          const fallbackColor = (activeVariant.color || "").trim() || "Boshqa";
-          activeColor = colors.includes(savedColor) ? savedColor : (colors.includes(fallbackColor) ? fallbackColor : colors[0]);
-          state.selectedColorByProduct[p.id] = activeColor;
-          visibleVariants = getVariantsForColor(variants, activeColor);
-          if (!visibleVariants.some((v) => v.id === activeVariant.id)) {
-            activeVariant = visibleVariants.find((v) => v.stock === null || v.stock === undefined || Number(v.stock) > 0) || visibleVariants[0];
-          }
-        }
-        state.selectedVariantByProduct[p.id] = activeVariant.id;
+        const prices = variants.map((v) => Number(v.price || 0)).filter((x) => x > 0);
+        const minPrice = prices.length ? Math.min(...prices) : 0;
+        const maxPrice = prices.length ? Math.max(...prices) : 0;
+        const priceText = minPrice !== maxPrice ? `${formatUZS(minPrice)} dan` : formatUZS(minPrice);
+        const uniqueSizes = Array.from(new Set(variants.map((v) => v.size)));
 
         const imgs = (p.images && p.images.length) ? p.images : (p.image_url ? [p.image_url] : []);
         const imgSrc = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
-        const countBadge = imgs.length > 1 ? `<span class="img-count-badge">1/${imgs.length}</span>` : "";
+        if (imgs.length > 1) {
+          window._catalogSlides[p.id] = { imgs, idx: 0 };
+        }
+        const countBadge = imgs.length > 1 ? `<span class="img-count-badge" id="slide-badge-${p.id}">1/${imgs.length}</span>` : "";
         const isFav = state.favIds.includes(p.id);
         const prodOut = isProductOutOfStock(p);
         const outBadge = prodOut ? `<span class="out-badge">Qolmagan</span>` : "";
 
-        const selectorHtml = colors.length > 0
-          ? `
-              <div class="picker-step-label">1. Rang:</div>
-              <div class="color-pills" id="colors-${p.id}">
-                ${colors
-                  .map((c) => {
-                    const cVars = getVariantsForColor(variants, c);
-                    const cOut = cVars.every((v) => v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0);
-                    const dot = c !== "Boshqa" ? renderColorDot(c) : "";
-                    return `
-                      <button type="button" class="color-pill ${c === activeColor ? "active" : ""} ${cOut ? "out-of-stock" : ""}"
-                        data-color-prod="${p.id}" data-color-val="${escapeHtml(c)}">
-                        ${dot}<span>${escapeHtml(c)}</span>
-                      </button>`;
-                  })
-                  .join("")}
-              </div>
-              <div class="picker-step-label">2. Razmer:</div>
-              <div class="size-pills" id="sizes-${p.id}">
-                ${buildSizePillsHtml(p.id, visibleVariants, activeVariant.id)}
-              </div>`
-          : `
-              <div class="size-pills" id="sizes-${p.id}">
-                ${buildSizePillsHtml(p.id, variants, activeVariant.id)}
-              </div>`;
+        const previewHtml = colors.length > 0
+          ? `<div class="card-color-dots">
+              ${colors.slice(0, 5).map((c) => {
+                const dot = c !== "Boshqa" ? renderColorDot(c) : "";
+                return `<span class="card-color-chip">${dot}<span>${escapeHtml(c)}</span></span>`;
+              }).join("")}
+              ${colors.length > 5 ? `<span class="card-color-chip">+${colors.length - 5}</span>` : ""}
+            </div>`
+          : `<div class="card-size-hint">${uniqueSizes.length} xil razmer</div>`;
 
         return `
           <article class="product-card ${prodOut ? "out-of-stock" : ""}" data-product-id="${p.id}">
             <div class="product-img-wrap" data-open-prod="${p.id}">
-              <img src="${imgSrc}" alt="${escapeHtml(p.name)}" loading="lazy"
+              <img class="slide-img" id="slide-img-${p.id}" src="${imgSrc}" alt="${escapeHtml(p.name)}" loading="lazy"
                 onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'" />
               <button type="button" class="fav-btn" data-fav-prod="${p.id}" aria-label="Sevimli">${isFav ? "❤️" : "🤍"}</button>
               ${countBadge}
@@ -516,18 +484,16 @@
               <div class="product-cat">${escapeHtml(p.category)}</div>
               <h3 class="product-name" data-open-prod="${p.id}">${escapeHtml(p.name)}</h3>
               ${p.description ? `<p class="product-desc">${escapeHtml(p.description)}</p>` : ""}
-              ${selectorHtml}
+              ${previewHtml}
               <div class="product-footer">
-                <div class="cart-item-meta" id="stock-${p.id}" style="margin-bottom:2px;">${formatStockHtml(activeVariant.stock)}</div>
-                <div class="product-price" id="price-${p.id}">${formatUZS(activeVariant.price)}</div>
+                <div class="product-price" id="price-${p.id}">${priceText}</div>
                 ${
                   prodOut
                     ? `<button type="button" class="btn ${state.stockAlertIds.includes(p.id) ? "btn-ghost" : "btn-danger"} btn-sm btn-block" data-notify-prod="${p.id}">
                         ${state.stockAlertIds.includes(p.id) ? "🔕 Xabar bekor" : "🔔 Kelganda xabar ber"}
                       </button>`
-                    : `<button type="button" class="btn btn-primary btn-sm btn-block" id="add-btn-${p.id}" data-add-prod="${p.id}"
-                        ${activeVariant.stock === 0 ? "disabled" : ""}>
-                        ${activeVariant.stock === 0 ? "Tugagan" : "Savatchaga qo‘shish"}
+                    : `<button type="button" class="btn btn-primary btn-sm btn-block" data-open-prod="${p.id}">
+                        🛒 Savatchaga qo‘shish
                       </button>`
                 }
               </div>
@@ -536,6 +502,29 @@
         `;
       })
       .join("");
+
+    // Start automatic slideshow for products with multiple images
+    const slideIds = Object.keys(window._catalogSlides || {});
+    if (slideIds.length > 0) {
+      window._catalogSlideTimer = setInterval(() => {
+        if (!document.getElementById("view-catalog")?.classList.contains("active")) return;
+        slideIds.forEach((pid) => {
+          const info = window._catalogSlides[pid];
+          if (!info || !info.imgs || info.imgs.length < 2) return;
+          const imgEl = document.getElementById(`slide-img-${pid}`);
+          if (!imgEl) return;
+          info.idx = (info.idx + 1) % info.imgs.length;
+          const nextSrc = info.imgs[info.idx];
+          imgEl.classList.add("fading");
+          setTimeout(() => {
+            imgEl.src = nextSrc;
+            const badge = document.getElementById(`slide-badge-${pid}`);
+            if (badge) badge.textContent = `${info.idx + 1}/${info.imgs.length}`;
+            imgEl.classList.remove("fading");
+          }, 180);
+        });
+      }, 3200);
+    }
   }
 
   function addToCart(productId) {
