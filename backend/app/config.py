@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     )
 
     upload_dir: str = Field(default="uploads", alias="UPLOAD_DIR")
-    max_upload_mb: int = Field(default=5, alias="MAX_UPLOAD_MB")
+    max_upload_mb: int = Field(default=10, alias="MAX_UPLOAD_MB")
 
     app_host: str = Field(default="0.0.0.0", alias="APP_HOST")
     app_port: int = Field(default=8000, alias="APP_PORT")

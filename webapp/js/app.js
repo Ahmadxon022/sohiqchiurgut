@@ -20,6 +20,7 @@
     selectedSort: "newest",
     search: "",
     selectedVariantByProduct: {},
+    selectedColorByProduct: {},
     cart: loadCart(),
     favIds: [],
     stockAlertIds: [],
@@ -418,19 +419,89 @@
     }
     empty.classList.add("hidden");
 
+    const getProductColors = (variants) => {
+      const hasAny = variants.some((v) => (v.color || "").trim());
+      if (!hasAny) return [];
+      const seen = new Set();
+      const list = [];
+      variants.forEach((v) => {
+        const c = (v.color || "").trim() || "Boshqa";
+        if (!seen.has(c)) {
+          seen.add(c);
+          list.push(c);
+        }
+      });
+      return list;
+    };
+
+    const getVariantsForColor = (variants, color) =>
+      variants.filter((v) => ((v.color || "").trim() || "Boshqa") === color);
+
+    const buildSizePillsHtml = (prodId, list, activeId) =>
+      list
+        .map((v) => {
+          const vOut = v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0;
+          return `
+            <button type="button" class="size-pill ${v.id === activeId ? "active" : ""} ${vOut ? "out-of-stock" : ""}"
+              data-prod="${prodId}" data-var="${v.id}">
+              <span>${escapeHtml(v.size)}</span>
+            </button>`;
+        })
+        .join("");
+
     grid.innerHTML = items
       .map((p) => {
         const variants = (p.variants || []).filter((v) => v.is_available);
         if (!variants.length) return "";
-        const selectedId = state.selectedVariantByProduct[p.id] || variants[0].id;
-        const activeVariant = variants.find((v) => v.id === selectedId) || variants[0];
+        const colors = getProductColors(variants);
+        let activeColor = "";
+        let visibleVariants = variants;
+        let activeVariant = variants.find((v) => v.id === state.selectedVariantByProduct[p.id]) || variants[0];
+
+        if (colors.length > 0) {
+          const savedColor = state.selectedColorByProduct[p.id];
+          const fallbackColor = (activeVariant.color || "").trim() || "Boshqa";
+          activeColor = colors.includes(savedColor) ? savedColor : (colors.includes(fallbackColor) ? fallbackColor : colors[0]);
+          state.selectedColorByProduct[p.id] = activeColor;
+          visibleVariants = getVariantsForColor(variants, activeColor);
+          if (!visibleVariants.some((v) => v.id === activeVariant.id)) {
+            activeVariant = visibleVariants.find((v) => v.stock === null || v.stock === undefined || Number(v.stock) > 0) || visibleVariants[0];
+          }
+        }
         state.selectedVariantByProduct[p.id] = activeVariant.id;
+
         const imgs = (p.images && p.images.length) ? p.images : (p.image_url ? [p.image_url] : []);
         const imgSrc = imgs.length ? escapeHtml(imgs[0]) : PLACEHOLDER_SVG;
         const countBadge = imgs.length > 1 ? `<span class="img-count-badge">1/${imgs.length}</span>` : "";
         const isFav = state.favIds.includes(p.id);
         const prodOut = isProductOutOfStock(p);
         const outBadge = prodOut ? `<span class="out-badge">Qolmagan</span>` : "";
+
+        const selectorHtml = colors.length > 0
+          ? `
+              <div class="picker-step-label">1. Rang:</div>
+              <div class="color-pills" id="colors-${p.id}">
+                ${colors
+                  .map((c) => {
+                    const cVars = getVariantsForColor(variants, c);
+                    const cOut = cVars.every((v) => v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0);
+                    const dot = c !== "Boshqa" ? renderColorDot(c) : "";
+                    return `
+                      <button type="button" class="color-pill ${c === activeColor ? "active" : ""} ${cOut ? "out-of-stock" : ""}"
+                        data-color-prod="${p.id}" data-color-val="${escapeHtml(c)}">
+                        ${dot}<span>${escapeHtml(c)}</span>
+                      </button>`;
+                  })
+                  .join("")}
+              </div>
+              <div class="picker-step-label">2. Razmer:</div>
+              <div class="size-pills" id="sizes-${p.id}">
+                ${buildSizePillsHtml(p.id, visibleVariants, activeVariant.id)}
+              </div>`
+          : `
+              <div class="size-pills" id="sizes-${p.id}">
+                ${buildSizePillsHtml(p.id, variants, activeVariant.id)}
+              </div>`;
 
         return `
           <article class="product-card ${prodOut ? "out-of-stock" : ""}" data-product-id="${p.id}">
@@ -445,22 +516,7 @@
               <div class="product-cat">${escapeHtml(p.category)}</div>
               <h3 class="product-name" data-open-prod="${p.id}">${escapeHtml(p.name)}</h3>
               ${p.description ? `<p class="product-desc">${escapeHtml(p.description)}</p>` : ""}
-              <div class="size-pills">
-                ${variants
-                  .map(
-                    (v) => {
-                      const vOut = v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0;
-                      const label = v.color ? `${v.size} · ${v.color}` : v.size;
-                      const dot = v.color ? renderColorDot(v.color) : "";
-                      return `
-                    <button type="button" class="size-pill ${v.id === activeVariant.id ? "active" : ""} ${vOut ? "out-of-stock" : ""}"
-                      data-prod="${p.id}" data-var="${v.id}">
-                      ${dot}<span>${escapeHtml(label)}</span>
-                    </button>`;
-                    }
-                  )
-                  .join("")}
-              </div>
+              ${selectorHtml}
               <div class="product-footer">
                 <div class="cart-item-meta" id="stock-${p.id}" style="margin-bottom:2px;">${formatStockHtml(activeVariant.stock)}</div>
                 <div class="product-price" id="price-${p.id}">${formatUZS(activeVariant.price)}</div>
@@ -1436,6 +1492,44 @@
 
     // Catalog grid
     document.getElementById("catalog-grid").addEventListener("click", (e) => {
+      const colorPill = e.target.closest(".color-pill");
+      if (colorPill) {
+        const prodId = Number(colorPill.dataset.colorProd);
+        const colorVal = colorPill.dataset.colorVal;
+        state.selectedColorByProduct[prodId] = colorVal;
+        const product = state.products.find((p) => p.id === prodId);
+        if (!product) return;
+        const variants = (product.variants || []).filter((v) => v.is_available);
+        const colorVars = variants.filter((v) => ((v.color || "").trim() || "Boshqa") === colorVal);
+        const nextVar = colorVars.find((v) => v.stock === null || v.stock === undefined || Number(v.stock) > 0) || colorVars[0];
+        if (!nextVar) return;
+        state.selectedVariantByProduct[prodId] = nextVar.id;
+
+        const colorsWrap = document.getElementById(`colors-${prodId}`);
+        if (colorsWrap) {
+          colorsWrap.querySelectorAll(".color-pill").forEach((x) => x.classList.remove("active"));
+          colorPill.classList.add("active");
+        }
+        const sizesWrap = document.getElementById(`sizes-${prodId}`);
+        if (sizesWrap) {
+          sizesWrap.innerHTML = colorVars
+            .map((v) => {
+              const vOut = v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0;
+              return `<button type="button" class="size-pill ${v.id === nextVar.id ? "active" : ""} ${vOut ? "out-of-stock" : ""}" data-prod="${prodId}" data-var="${v.id}"><span>${escapeHtml(v.size)}</span></button>`;
+            })
+            .join("");
+        }
+        document.getElementById(`price-${prodId}`).textContent = formatUZS(nextVar.price);
+        const stockEl = document.getElementById(`stock-${prodId}`);
+        if (stockEl) stockEl.innerHTML = formatStockHtml(nextVar.stock);
+        const addBtn = document.getElementById(`add-btn-${prodId}`);
+        if (addBtn) {
+          const out = nextVar.stock !== null && nextVar.stock !== undefined && Number(nextVar.stock) <= 0;
+          addBtn.disabled = out;
+          addBtn.textContent = out ? "Tugagan" : "Savatchaga qo‘shish";
+        }
+        return;
+      }
       const pill = e.target.closest(".size-pill");
       if (pill) {
         const prodId = Number(pill.dataset.prod);
@@ -1718,7 +1812,13 @@
     });
 
     // Admin product form (add / edit)
-    document.getElementById("add-variant-btn").addEventListener("click", () => addVariantRow());
+    document.getElementById("add-variant-btn").addEventListener("click", () => {
+      const container = document.getElementById("variants-container");
+      const last = container?.lastElementChild;
+      const prevColor = (last?.querySelector(".var-color")?.value || "").trim();
+      const row = addVariantRow("", "", "", prevColor);
+      row.querySelector(".var-size")?.focus();
+    });
     document.getElementById("add-color-btn")?.addEventListener("click", () => {
       const container = document.getElementById("variants-container");
       const last = container?.lastElementChild;
@@ -2246,31 +2346,80 @@
         else addBtn.classList.remove("hidden");
       }
 
-      const variants = (p.variants || []).filter((v) => v.is_available);
-      const selId = state.selectedVariantByProduct[p.id] || (variants[0] && variants[0].id);
-      const activeVar = variants.find((v) => v.id === selId) || variants[0];
-      if (activeVar) {
-        state.selectedVariantByProduct[p.id] = activeVar.id;
-        document.getElementById("pd-price").textContent = formatUZS(activeVar.price);
-        const pdStock = document.getElementById("pd-stock");
-        if (pdStock) pdStock.innerHTML = formatStockHtml(activeVar.stock);
-        if (addBtn && !isAdminView) {
-          const out = activeVar.stock !== null && activeVar.stock !== undefined && Number(activeVar.stock) <= 0;
-          addBtn.disabled = out;
-          addBtn.textContent = out ? "Tugagan" : "Savatchaga qo‘shish";
-        }
-      }
+      let pdIsAdminView = false;
 
-      const sizesEl = document.getElementById("pd-sizes");
-      sizesEl.innerHTML = variants
-        .map(
-          (v) => {
-            const dot = v.color ? renderColorDot(v.color) : "";
-            const label = v.color ? `${v.size} · ${v.color}` : v.size;
-            return `<button type="button" class="size-pill ${activeVar && v.id === activeVar.id ? "active" : ""}" data-pd-var="${v.id}">${dot}<span>${escapeHtml(label)}</span></button>`;
+      const renderPdVariants = () => {
+        const variants = (pdProduct.variants || []).filter((v) => v.is_available);
+        const colorsWrap = document.getElementById("pd-colors-wrap");
+        const colorsEl = document.getElementById("pd-colors");
+        const sizesLabel = document.getElementById("pd-sizes-label");
+        const sizesEl = document.getElementById("pd-sizes");
+
+        const hasAnyColor = variants.some((v) => (v.color || "").trim());
+        const colors = [];
+        if (hasAnyColor) {
+          const seen = new Set();
+          variants.forEach((v) => {
+            const c = (v.color || "").trim() || "Boshqa";
+            if (!seen.has(c)) {
+              seen.add(c);
+              colors.push(c);
+            }
+          });
+        }
+
+        let visibleVariants = variants;
+        let activeVar = variants.find((v) => v.id === state.selectedVariantByProduct[pdProduct.id]) || variants[0];
+
+        if (colors.length > 0) {
+          const savedColor = state.selectedColorByProduct[pdProduct.id];
+          const fallbackColor = (activeVar && (activeVar.color || "").trim()) || "Boshqa";
+          const activeColor = colors.includes(savedColor) ? savedColor : (colors.includes(fallbackColor) ? fallbackColor : colors[0]);
+          state.selectedColorByProduct[pdProduct.id] = activeColor;
+          visibleVariants = variants.filter((v) => ((v.color || "").trim() || "Boshqa") === activeColor);
+          if (!visibleVariants.some((v) => activeVar && v.id === activeVar.id)) {
+            activeVar = visibleVariants.find((v) => v.stock === null || v.stock === undefined || Number(v.stock) > 0) || visibleVariants[0];
           }
-        )
-        .join("");
+          if (colorsWrap) colorsWrap.classList.remove("hidden");
+          if (sizesLabel) sizesLabel.classList.remove("hidden");
+          if (colorsEl) {
+            colorsEl.innerHTML = colors
+              .map((c) => {
+                const cVars = variants.filter((v) => ((v.color || "").trim() || "Boshqa") === c);
+                const cOut = cVars.every((v) => v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0);
+                const dot = c !== "Boshqa" ? renderColorDot(c) : "";
+                return `<button type="button" class="color-pill ${c === activeColor ? "active" : ""} ${cOut ? "out-of-stock" : ""}" data-pd-color="${escapeHtml(c)}">${dot}<span>${escapeHtml(c)}</span></button>`;
+              })
+              .join("");
+          }
+        } else {
+          if (colorsWrap) colorsWrap.classList.add("hidden");
+          if (sizesLabel) sizesLabel.classList.add("hidden");
+        }
+
+        if (activeVar) {
+          state.selectedVariantByProduct[pdProduct.id] = activeVar.id;
+          document.getElementById("pd-price").textContent = formatUZS(activeVar.price);
+          const pdStock = document.getElementById("pd-stock");
+          if (pdStock) pdStock.innerHTML = formatStockHtml(activeVar.stock);
+          if (addBtn && !pdIsAdminView) {
+            const out = activeVar.stock !== null && activeVar.stock !== undefined && Number(activeVar.stock) <= 0;
+            addBtn.disabled = out;
+            addBtn.textContent = out ? "Tugagan" : "Savatchaga qo‘shish";
+          }
+        }
+
+        sizesEl.innerHTML = visibleVariants
+          .map((v) => {
+            const vOut = v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0;
+            return `<button type="button" class="size-pill ${activeVar && v.id === activeVar.id ? "active" : ""} ${vOut ? "out-of-stock" : ""}" data-pd-var="${v.id}"><span>${escapeHtml(v.size)}</span></button>`;
+          })
+          .join("");
+      };
+
+      pdIsAdminView = isAdminView;
+      window._renderPdVariants = renderPdVariants;
+      renderPdVariants();
 
       document.getElementById("product-detail-modal").classList.remove("hidden");
     }
@@ -2331,6 +2480,18 @@
         renderPdSlide();
       }
     }, { passive: true });
+
+    document.getElementById("pd-colors")?.addEventListener("click", (e) => {
+      const pill = e.target.closest("[data-pd-color]");
+      if (!pill || !pdProduct) return;
+      const colorVal = pill.dataset.pdColor;
+      state.selectedColorByProduct[pdProduct.id] = colorVal;
+      const variants = (pdProduct.variants || []).filter((v) => v.is_available);
+      const colorVars = variants.filter((v) => ((v.color || "").trim() || "Boshqa") === colorVal);
+      const nextVar = colorVars.find((v) => v.stock === null || v.stock === undefined || Number(v.stock) > 0) || colorVars[0];
+      if (nextVar) state.selectedVariantByProduct[pdProduct.id] = nextVar.id;
+      if (typeof window._renderPdVariants === "function") window._renderPdVariants();
+    });
 
     document.getElementById("pd-sizes").addEventListener("click", (e) => {
       const pill = e.target.closest("[data-pd-var]");
