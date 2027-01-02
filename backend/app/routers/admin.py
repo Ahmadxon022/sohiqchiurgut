@@ -206,6 +206,18 @@ def get_admin_stats(
     now_local = datetime.now(timezone.utc)
     today_date = now_local.date()
 
+    from app.models import AppSetting
+
+    reset_row = db.get(AppSetting, "revenue_reset_at")
+    reset_dt = None
+    if reset_row and reset_row.value:
+        try:
+            reset_dt = datetime.fromisoformat(reset_row.value)
+            if reset_dt.tzinfo is None:
+                reset_dt = reset_dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            reset_dt = None
+
     demo_revenue = 0
     card_revenue = 0
     cash_revenue = 0
@@ -217,20 +229,26 @@ def get_admin_stats(
     for o in valid_orders:
         amt = int(o.total_amount or 0)
         is_card = (o.payment_method or "").lower() in {"karta", "demo_card"}
-        demo_revenue += amt
-        if is_card:
-            card_revenue += amt
-        else:
-            cash_revenue += amt
-
         o_dt = o.created_at
+        if o_dt and o_dt.tzinfo is None:
+            o_dt = o_dt.replace(tzinfo=timezone.utc)
+
+        include_money = reset_dt is None or (o_dt is not None and o_dt > reset_dt)
+        if include_money:
+            demo_revenue += amt
+            if is_card:
+                card_revenue += amt
+            else:
+                cash_revenue += amt
+
         if o_dt and o_dt.date() == today_date:
             today_orders += 1
-            today_revenue += amt
-            if is_card:
-                today_card_revenue += amt
-            else:
-                today_cash_revenue += amt
+            if include_money:
+                today_revenue += amt
+                if is_card:
+                    today_card_revenue += amt
+                else:
+                    today_cash_revenue += amt
 
     return AdminStatsOut(
         total_customers=total_customers,
@@ -250,6 +268,44 @@ def get_admin_stats(
         today_card_revenue=today_card_revenue,
         today_cash_revenue=today_cash_revenue,
     )
+
+
+class ResetRevenueIn(BaseModel):
+    code: str = Field(..., min_length=1, max_length=40)
+
+
+@router.post("/stats/reset-revenue")
+def admin_reset_revenue(
+    payload: ResetRevenueIn,
+    admin_user: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timezone
+    from app.models import AppSetting
+
+    expected = "7654321"
+    provided = payload.code.strip()
+    if not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Kod noto‘g‘ri!",
+        )
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    row = db.get(AppSetting, "revenue_reset_at")
+    if row is None:
+        db.add(AppSetting(key="revenue_reset_at", value=now_iso))
+    else:
+        row.value = now_iso
+
+    _log_admin_action(
+        db=db,
+        admin_user=admin_user,
+        action="reset_revenue",
+        details="Tushumlar hisobi (karta va naqd) 0 qilindi. Boshqa ma’lumotlar o‘zgarmadi.",
+    )
+    db.commit()
+    return {"ok": True, "reset_at": now_iso}
 
 
 @router.get("/settings")

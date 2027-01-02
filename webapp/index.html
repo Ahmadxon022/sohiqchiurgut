@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=21" />
+  <link rel="stylesheet" href="/css/styles.css?v=22" />
 </head>
 <body>
   <div id="app">
@@ -291,9 +291,14 @@
 
         <div id="admin-stats-grid" class="stats-grid" style="margin:12px 0 14px;"></div>
 
-        <button type="button" id="open-reminders-btn" class="btn btn-primary btn-block" style="margin-bottom:12px;">
-          ⏰ Eslatmalar (admin va mijozlar uchun)
-        </button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+          <button type="button" id="open-reminders-btn" class="btn btn-primary btn-sm">
+            ⏰ Eslatmalar
+          </button>
+          <button type="button" id="open-reset-revenue-btn" class="btn btn-danger btn-sm">
+            🔄 Hisobni 0 qilish
+          </button>
+        </div>
 
         <div class="card form-card" style="margin-bottom:12px;">
           <h3>📄 PDF hisobotlar (bo‘limlar bo‘yicha)</h3>
@@ -807,6 +812,28 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=21"></script>
+  <!-- RESET REVENUE MODAL (only resets money totals, requires code) -->
+  <div id="reset-revenue-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rr-title">
+    <div class="modal-content">
+      <div class="modal-header-row">
+        <h2 id="rr-title" style="font-size:16px;">🔄 Hisobni 0 qilish</h2>
+        <button type="button" id="close-rr-btn" class="icon-close" aria-label="Yopish">✕</button>
+      </div>
+      <p class="muted" style="margin:0 0 10px;">Faqat tushumlar (karta va naqd pul) 0 qilinadi. Buyurtmalar, mahsulotlar va mijozlar o‘zgarmaydi.</p>
+      <form id="reset-revenue-form" class="form-card">
+        <label class="field">
+          <span>Maxfiy kod *</span>
+          <input type="password" id="reset-code-input" required placeholder="Kodni kiriting..." autocomplete="off" inputmode="numeric" />
+        </label>
+        <div id="rr-error" class="alert alert-warning hidden"></div>
+        <div class="form-actions">
+          <button type="submit" id="rr-submit-btn" class="btn btn-danger btn-block">0 qilish</button>
+          <button type="button" id="cancel-rr-btn" class="btn btn-ghost">Bekor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=22"></script>
 </body>
 </html>

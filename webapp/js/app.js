@@ -2771,6 +2771,55 @@
         }
       }
     });
+
+    // Reset revenue only (requires secret code, keeps all orders/products/customers untouched)
+    const closeRrModal = () => document.getElementById("reset-revenue-modal")?.classList.add("hidden");
+    document.getElementById("open-reset-revenue-btn")?.addEventListener("click", () => {
+      document.getElementById("reset-code-input").value = "";
+      const errEl = document.getElementById("rr-error");
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      document.getElementById("reset-revenue-modal")?.classList.remove("hidden");
+    });
+    document.getElementById("close-rr-btn")?.addEventListener("click", closeRrModal);
+    document.getElementById("cancel-rr-btn")?.addEventListener("click", closeRrModal);
+    document.getElementById("reset-revenue-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("rr-error");
+      const btn = document.getElementById("rr-submit-btn");
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Tekshirilmoqda...";
+      }
+      try {
+        await apiFetch("/api/admin/stats/reset-revenue", {
+          method: "POST",
+          body: JSON.stringify({ code: document.getElementById("reset-code-input").value.trim() }),
+        });
+        closeRrModal();
+        const msg = "✅ Tushumlar (karta va naqd) 0 qilindi!";
+        showToast(msg);
+        if (tg && typeof tg.showAlert === "function") tg.showAlert(msg);
+        await Promise.all([loadAdminStats(), loadAdminHistory()]);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.message || "Kod noto‘g‘ri!";
+          errEl.classList.remove("hidden");
+        }
+        showToast(err.message || "Kod noto‘g‘ri!");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "0 qilish";
+        }
+      }
+    });
   }
 
   // ---------- Bootstrap ----------
