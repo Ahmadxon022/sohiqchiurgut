@@ -143,6 +143,51 @@ async def _reminders_scheduler() -> None:
         await asyncio.sleep(30)
 
 
+async def _no_product_5days_watcher() -> None:
+    """Send a daily alert to admins at 10:00 Tashkent time ONLY if no product was added in the last 5 days."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import func, select
+    from app.models import Product
+    from bot.notifications import dispatch_reminder
+
+    tashkent_tz = timezone(timedelta(hours=5))
+    last_alert_date = None
+    logger.info("5 kunlik mahsulot kiritilmaganlik nazorati faol (10:00 Toshkent).")
+    await asyncio.sleep(50)
+    while True:
+        try:
+            now_utc = datetime.now(timezone.utc)
+            now_t = now_utc.astimezone(tashkent_tz)
+            if now_t.hour == 10 and last_alert_date != now_t.date():
+                with SessionLocal() as db:
+                    latest_dt = db.scalar(select(func.max(Product.created_at)))
+                if latest_dt is not None:
+                    if latest_dt.tzinfo is None:
+                        latest_dt = latest_dt.replace(tzinfo=timezone.utc)
+                    days_since = (now_utc - latest_dt).total_seconds() / 86400.0
+                else:
+                    days_since = 999.0
+
+                if days_since >= 5.0:
+                    whole_days = int(days_since) if days_since < 900 else 5
+                    sent, _ = await dispatch_reminder(
+                        "Yangi mahsulot kiritilmadi",
+                        f"{whole_days} kundan beri katalogga yangi mahsulot qo‘shilmadi! Iltimos, Admin Panelga kirib yangi mahsulot kiriting.",
+                        "admins",
+                    )
+                    last_alert_date = now_t.date()
+                    logger.info("5 kunlik mahsulot eslatmasi %s ta adminga yuborildi (oxirgi qo'shilganiga %.1f kun).", sent, days_since)
+                else:
+                    # Product was added within the last 5 days -> do NOT send alert
+                    last_alert_date = now_t.date()
+                    logger.debug("Oxirgi 5 kunda mahsulot qo'shilgan (%.1f kun) — eslatma yuborilmadi.", days_since)
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.warning("5 kunlik mahsulot nazorati ogohlantirishi: %s", exc)
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings = get_settings()
@@ -154,10 +199,12 @@ async def lifespan(_: FastAPI):
     bot_task = None
     daily_report_task = None
     reminders_task = None
+    no_product_task = None
     if settings.run_bot and get_bot() is not None:
         bot_task = asyncio.create_task(_run_polling())
         daily_report_task = asyncio.create_task(_daily_report_scheduler())
         reminders_task = asyncio.create_task(_reminders_scheduler())
+        no_product_task = asyncio.create_task(_no_product_5days_watcher())
 
     keep_alive_task = None
     if settings.keep_alive and settings.webapp_url.startswith("https://"):
@@ -165,7 +212,7 @@ async def lifespan(_: FastAPI):
 
     yield
 
-    for task in (bot_task, daily_report_task, reminders_task, keep_alive_task):
+    for task in (bot_task, daily_report_task, reminders_task, no_product_task, keep_alive_task):
         if task is not None:
             task.cancel()
             try:
