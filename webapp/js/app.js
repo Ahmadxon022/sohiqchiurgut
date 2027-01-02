@@ -1191,30 +1191,30 @@
     return `<span class="color-dot" style="background:${hex};"></span>`;
   }
 
-  let activeColorRow = null;
+  let activeColorGroup = null;
 
-  function setVariantRowColor(row, color) {
-    if (!row) return;
+  function setGroupColor(groupEl, color) {
+    if (!groupEl) return;
     const val = String(color || "").trim();
-    const hidden = row.querySelector(".var-color");
+    const hidden = groupEl.querySelector(".cg-color");
     if (hidden) hidden.value = val;
-    const btn = row.querySelector(".color-pick-btn");
+    const btn = groupEl.querySelector(".color-pick-btn");
     if (btn) {
       if (val) {
         btn.innerHTML = `${renderColorDot(val)}<span class="cpb-label">${escapeHtml(val)}</span>`;
       } else {
-        btn.innerHTML = `<span>🎨</span><span class="cpb-label" style="opacity:0.65;">Rang</span>`;
+        btn.innerHTML = `<span>🎨</span><span class="cpb-label" style="opacity:0.75;">Rangni tanlang</span>`;
       }
     }
   }
 
-  function openColorPicker(row) {
-    activeColorRow = row;
+  function openColorPicker(groupEl) {
+    activeColorGroup = groupEl;
     const modal = document.getElementById("color-picker-modal");
     const grid = document.getElementById("cp-grid");
     const customInput = document.getElementById("cp-custom-input");
     if (!modal || !grid) return;
-    const current = (row?.querySelector(".var-color")?.value || "").trim();
+    const current = (groupEl?.querySelector(".cg-color")?.value || "").trim();
     const currentKey = normalizeColorKey(current);
     grid.innerHTML = COLOR_PRESETS.map((c) => {
       const selected = currentKey && normalizeColorKey(c.name) === currentKey;
@@ -1232,28 +1232,61 @@
     modal.classList.remove("hidden");
   }
 
-  function addVariantRow(size = "", price = "", stock = "", color = "") {
-    const container = document.getElementById("variants-container");
+  function addSizeRowToGroup(groupEl, size = "", price = "", stock = "") {
+    const rowsWrap = groupEl.querySelector(".cg-rows");
     const row = document.createElement("div");
-    row.className = "variant-row";
+    row.className = "variant-row cg-row";
     const stockVal = stock === null || stock === undefined ? "" : String(stock);
     row.innerHTML = `
-      <input type="text" class="var-size" placeholder="50x90" value="${escapeHtml(size)}" required />
-      <div style="min-width:0;">
-        <input type="hidden" class="var-color" value="${escapeHtml(color || "")}" />
-        <button type="button" class="color-pick-btn" title="Rangni belgilash"></button>
-      </div>
+      <input type="text" class="var-size" placeholder="50x90 sm" value="${escapeHtml(size)}" required />
       <input type="number" class="var-price" placeholder="Narx" min="1" value="${escapeHtml(price)}" required />
       <input type="number" class="var-stock" placeholder="Soni" min="0" value="${escapeHtml(stockVal)}" />
       <button type="button" class="btn btn-danger btn-sm remove-var-btn" aria-label="O‘chirish">✕</button>
     `;
-    setVariantRowColor(row, color || "");
-    row.querySelector(".color-pick-btn").addEventListener("click", () => openColorPicker(row));
     row.querySelector(".remove-var-btn").addEventListener("click", () => {
-      if (container.children.length > 1) row.remove();
+      if (rowsWrap.children.length > 1) row.remove();
     });
-    container.appendChild(row);
+    rowsWrap.appendChild(row);
     return row;
+  }
+
+  function addColorGroup(color = "", initialRows = null) {
+    const container = document.getElementById("variants-container");
+    const groupEl = document.createElement("div");
+    groupEl.className = "color-group-card";
+    groupEl.innerHTML = `
+      <div class="color-group-header">
+        <input type="hidden" class="cg-color" value="${escapeHtml(color || "")}" />
+        <button type="button" class="color-pick-btn" title="Rangni tanlash"></button>
+        <button type="button" class="btn btn-ghost btn-sm cg-add-size-btn">+ Razmer</button>
+        <button type="button" class="btn btn-danger btn-sm cg-remove-btn" aria-label="Rangni o‘chirish">✕</button>
+      </div>
+      <div class="cg-labels">
+        <span>Razmer</span>
+        <span>Narx (so‘m)</span>
+        <span>Soni</span>
+        <span></span>
+      </div>
+      <div class="cg-rows"></div>
+    `;
+    setGroupColor(groupEl, color || "");
+    groupEl.querySelector(".color-pick-btn").addEventListener("click", () => openColorPicker(groupEl));
+    groupEl.querySelector(".cg-add-size-btn").addEventListener("click", () => {
+      const lastPrice = groupEl.querySelector(".cg-rows .variant-row:last-child .var-price")?.value || "";
+      const r = addSizeRowToGroup(groupEl, "", lastPrice, "");
+      r.querySelector(".var-size")?.focus();
+    });
+    groupEl.querySelector(".cg-remove-btn").addEventListener("click", () => {
+      if (container.children.length > 1) groupEl.remove();
+    });
+
+    if (Array.isArray(initialRows) && initialRows.length) {
+      initialRows.forEach((v) => addSizeRowToGroup(groupEl, v.size || "", v.price ?? "", v.stock ?? ""));
+    } else {
+      addSizeRowToGroup(groupEl, "", "", "");
+    }
+    container.appendChild(groupEl);
+    return groupEl;
   }
 
   function renderProductImagesPreview() {
@@ -1321,8 +1354,10 @@
     }
     const container = document.getElementById("variants-container");
     container.innerHTML = "";
-    addVariantRow("50x90 sm", "45000", "");
-    addVariantRow("70x140 sm", "95000", "");
+    addColorGroup("", [
+      { size: "50x90 sm", price: "45000", stock: "" },
+      { size: "70x140 sm", price: "95000", stock: "" },
+    ]);
   }
 
   function renderAdminProducts() {
@@ -1812,25 +1847,14 @@
     });
 
     // Admin product form (add / edit)
-    document.getElementById("add-variant-btn").addEventListener("click", () => {
-      const container = document.getElementById("variants-container");
-      const last = container?.lastElementChild;
-      const prevColor = (last?.querySelector(".var-color")?.value || "").trim();
-      const row = addVariantRow("", "", "", prevColor);
-      row.querySelector(".var-size")?.focus();
-    });
     document.getElementById("add-color-btn")?.addEventListener("click", () => {
-      const container = document.getElementById("variants-container");
-      const last = container?.lastElementChild;
-      const prevSize = last?.querySelector(".var-size")?.value?.trim() || "";
-      const prevPrice = last?.querySelector(".var-price")?.value || "";
-      const row = addVariantRow(prevSize, prevPrice, "", "");
-      openColorPicker(row);
+      const group = addColorGroup("", null);
+      openColorPicker(group);
     });
 
     // Color picker modal handlers
     const closeColorPicker = () => {
-      activeColorRow = null;
+      activeColorGroup = null;
       document.getElementById("color-picker-modal")?.classList.add("hidden");
     };
     document.getElementById("close-cp-btn")?.addEventListener("click", closeColorPicker);
@@ -1839,21 +1863,25 @@
     });
     document.getElementById("cp-grid")?.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-cp-color]");
-      if (!btn || !activeColorRow) return;
-      setVariantRowColor(activeColorRow, btn.dataset.cpColor);
+      if (!btn || !activeColorGroup) return;
+      const targetGroup = activeColorGroup;
+      setGroupColor(targetGroup, btn.dataset.cpColor);
       closeColorPicker();
+      targetGroup.querySelector(".var-size")?.focus();
     });
     document.getElementById("cp-custom-btn")?.addEventListener("click", () => {
       const val = (document.getElementById("cp-custom-input")?.value || "").trim();
-      if (!val || !activeColorRow) {
+      if (!val || !activeColorGroup) {
         showToast("Rang nomini kiriting.");
         return;
       }
-      setVariantRowColor(activeColorRow, val);
+      const targetGroup = activeColorGroup;
+      setGroupColor(targetGroup, val);
       closeColorPicker();
+      targetGroup.querySelector(".var-size")?.focus();
     });
     document.getElementById("cp-clear-btn")?.addEventListener("click", () => {
-      if (activeColorRow) setVariantRowColor(activeColorRow, "");
+      if (activeColorGroup) setGroupColor(activeColorGroup, "");
       closeColorPicker();
     });
 
@@ -1970,19 +1998,24 @@
         return;
       }
 
-      const variants = Array.from(document.querySelectorAll("#variants-container .variant-row"))
-        .map((r) => {
+      const variants = [];
+      document.querySelectorAll("#variants-container .color-group-card").forEach((groupEl) => {
+        const rawColor = (groupEl.querySelector(".cg-color")?.value || "").trim();
+        groupEl.querySelectorAll(".variant-row").forEach((r) => {
+          const sizeVal = (r.querySelector(".var-size")?.value || "").trim();
+          const priceVal = Number(r.querySelector(".var-price")?.value || 0);
           const rawStock = (r.querySelector(".var-stock")?.value || "").trim();
-          const rawColor = (r.querySelector(".var-color")?.value || "").trim();
-          return {
-            size: r.querySelector(".var-size").value.trim(),
-            color: rawColor || null,
-            price: Number(r.querySelector(".var-price").value),
-            stock: rawStock === "" ? null : Number(rawStock),
-            is_available: true,
-          };
-        })
-        .filter((v) => v.size && v.price > 0);
+          if (sizeVal && priceVal > 0) {
+            variants.push({
+              size: sizeVal,
+              color: rawColor || null,
+              price: priceVal,
+              stock: rawStock === "" ? null : Number(rawStock),
+              is_available: true,
+            });
+          }
+        });
+      });
 
       if (!variants.length) {
         showFormErr("Kamida bitta razmer va 0 dan katta narx kiriting.");
@@ -2067,8 +2100,17 @@
 
         const container = document.getElementById("variants-container");
         container.innerHTML = "";
-        (prod.variants || []).forEach((v) => addVariantRow(v.size, v.price, v.stock, v.color || ""));
-        if (!container.children.length) addVariantRow();
+        const groupsMap = new Map();
+        (prod.variants || []).forEach((v) => {
+          const cKey = (v.color || "").trim();
+          if (!groupsMap.has(cKey)) groupsMap.set(cKey, []);
+          groupsMap.get(cKey).push(v);
+        });
+        if (groupsMap.size === 0) {
+          addColorGroup("", null);
+        } else {
+          groupsMap.forEach((rows, colorName) => addColorGroup(colorName, rows));
+        }
         switchTab("adm-add");
         return;
       }

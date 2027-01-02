@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=26" />
+  <link rel="stylesheet" href="/css/styles.css?v=27" />
 </head>
 <body>
   <div id="app">
@@ -239,20 +239,10 @@
           <div id="prod-images-preview" class="prod-img-preview-grid hidden"></div>
           <div class="field">
             <div class="variants-header" style="flex-wrap:wrap;gap:6px;">
-              <span>Razmer, rang, narx va soni *</span>
-              <div style="display:flex;gap:4px;">
-                <button type="button" id="add-color-btn" class="btn btn-glass btn-sm">🎨 + Rang</button>
-                <button type="button" id="add-variant-btn" class="btn btn-ghost btn-sm">+ Razmer</button>
-              </div>
+              <span>Ranglar va razmerlar *</span>
+              <button type="button" id="add-color-btn" class="btn btn-primary btn-sm">🎨 + Rang qo‘shish</button>
             </div>
-            <div class="variant-labels">
-              <span>Razmer</span>
-              <span>Rangi</span>
-              <span>Narx</span>
-              <span>Soni</span>
-              <span></span>
-            </div>
-            <div id="variants-container" class="variants-list"></div>
+            <div id="variants-container" class="variants-list" style="gap:10px;"></div>
           </div>
           <label class="field">
             <span>Kam qolish limiti (faqat admin uchun, kanalga ko‘rinmaydi)</span>
@@ -872,6 +862,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=26"></script>
+  <script src="/js/app.js?v=27"></script>
 </body>
 </html>
