@@ -1848,9 +1848,39 @@
 
     // Admin product form (add / edit)
     document.getElementById("add-color-btn")?.addEventListener("click", () => {
-      const group = addColorGroup("", null);
+      const firstGroup = document.querySelector("#variants-container .color-group-card");
+      let copiedRows = null;
+      if (firstGroup) {
+        const rows = Array.from(firstGroup.querySelectorAll(".variant-row"))
+          .map((r) => ({
+            size: (r.querySelector(".var-size")?.value || "").trim(),
+            price: (r.querySelector(".var-price")?.value || "").trim(),
+            stock: "",
+          }))
+          .filter((v) => v.size || v.price);
+        if (rows.length) copiedRows = rows;
+      }
+      const group = addColorGroup("", copiedRows);
+      if (copiedRows && copiedRows.length) {
+        showToast(`1-rangdagi ${copiedRows.length} ta razmer va narx nusxalandi!`);
+      }
+      group.scrollIntoView({ behavior: "smooth", block: "center" });
       openColorPicker(group);
     });
+
+    const focusNextFieldInGroup = (targetGroup) => {
+      const firstEmptySize = Array.from(targetGroup.querySelectorAll(".var-size")).find((el) => !el.value.trim());
+      if (firstEmptySize) {
+        firstEmptySize.focus();
+        return;
+      }
+      const firstEmptyStock = Array.from(targetGroup.querySelectorAll(".var-stock")).find((el) => !el.value.trim());
+      if (firstEmptyStock) {
+        firstEmptyStock.focus();
+        return;
+      }
+      targetGroup.querySelector(".var-size")?.focus();
+    };
 
     // Color picker modal handlers
     const closeColorPicker = () => {
@@ -1867,7 +1897,7 @@
       const targetGroup = activeColorGroup;
       setGroupColor(targetGroup, btn.dataset.cpColor);
       closeColorPicker();
-      targetGroup.querySelector(".var-size")?.focus();
+      focusNextFieldInGroup(targetGroup);
     });
     document.getElementById("cp-custom-btn")?.addEventListener("click", () => {
       const val = (document.getElementById("cp-custom-input")?.value || "").trim();
@@ -1878,7 +1908,7 @@
       const targetGroup = activeColorGroup;
       setGroupColor(targetGroup, val);
       closeColorPicker();
-      targetGroup.querySelector(".var-size")?.focus();
+      focusNextFieldInGroup(targetGroup);
     });
     document.getElementById("cp-clear-btn")?.addEventListener("click", () => {
       if (activeColorGroup) setGroupColor(activeColorGroup, "");
