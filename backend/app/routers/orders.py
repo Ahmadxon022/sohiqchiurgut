@@ -103,20 +103,58 @@ def get_order_receipt_link(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
+    from datetime import timedelta, timezone
     from app.auth import is_whitelisted_admin, make_receipt_sig
 
-    order = db.scalar(select(Order).where(Order.id == order_id))
+    order = db.scalar(
+        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+    )
     if order is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Buyurtma topilmadi.")
-    is_adm = is_whitelisted_admin(current_user.telegram_id, current_user.username, settings)
+    is_adm = (
+        current_user.role == "admin"
+        or is_whitelisted_admin(current_user.telegram_id, current_user.username, settings)
+    )
     if order.user_id != current_user.id and not is_adm:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ruxsat yo'q.")
     sig = make_receipt_sig(order.id, settings)
+    base_url = (settings.webapp_url or "https://sohiqchiurgut.onrender.com").rstrip("/")
+    tz5 = timezone(timedelta(hours=5))
+    dt_str = "-"
+    if order.created_at:
+        dt = order.created_at if order.created_at.tzinfo else order.created_at.replace(tzinfo=timezone.utc)
+        dt_str = dt.astimezone(tz5).strftime("%Y-%m-%d %H:%M")
+
     return {
         "order_id": order.id,
         "url": f"/receipt/{order.id}?sig={sig}",
+        "full_url": f"{base_url}/receipt/{order.id}?sig={sig}",
         "qr_svg_url": f"/receipt/{order.id}/qr.svg?sig={sig}",
         "pdf_url": f"/receipt/{order.id}/pdf?sig={sig}",
+        "full_pdf_url": f"{base_url}/receipt/{order.id}/pdf?sig={sig}",
+        "receipt": {
+            "id": order.id,
+            "created_at": dt_str,
+            "customer_name": order.customer_name,
+            "customer_phone": order.customer_phone,
+            "delivery_address": order.delivery_address or "-",
+            "payment_method": order.payment_method,
+            "note": order.note or "",
+            "admin_note": order.admin_note or "",
+            "latitude": order.latitude,
+            "longitude": order.longitude,
+            "total_amount": int(order.total_amount or 0),
+            "items": [
+                {
+                    "product_name": it.product_name,
+                    "size": it.size,
+                    "quantity": it.quantity,
+                    "unit_price": int(it.unit_price or 0),
+                    "subtotal": int(it.subtotal or 0),
+                }
+                for it in (order.items or [])
+            ],
+        },
     }
 
 

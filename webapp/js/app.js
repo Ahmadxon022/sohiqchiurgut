@@ -672,7 +672,7 @@
           ${
             isAdmin
               ? `<div class="order-actions">
-                  <button type="button" class="btn btn-primary btn-sm" data-view-receipt="${o.id}">🧾 Chekni ko‘rish</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-view-receipt="${o.id}" data-receipt-admin="1">🧾 Chekni ko‘rish</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-edit-order="${o.id}">✏️ Tahrirlash</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-note-order="${o.id}">📝 Izoh</button>
                   ${o.status !== "accepted" && o.status !== "completed" ? `<button type="button" class="btn btn-primary btn-sm" data-order-status="accepted" data-order-id="${o.id}">Qabul qilish</button>` : ""}
@@ -680,7 +680,7 @@
                   ${o.status !== "rejected" && o.status !== "completed" ? `<button type="button" class="btn btn-danger btn-sm" data-order-status="rejected" data-order-id="${o.id}">Rad etish</button>` : ""}
                 </div>`
               : `<div class="order-actions">
-                  <button type="button" class="btn btn-primary btn-sm" data-view-receipt="${o.id}">🧾 Chekni ko‘rish</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-view-receipt="${o.id}" data-receipt-admin="0">🧾 Chekni ko‘rish</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-reorder-id="${o.id}">🔄 Qayta buyurtma</button>
                 </div>`
           }
@@ -2258,20 +2258,87 @@
       downloadPdf("/api/admin/reports/full-pdf", "sochiqchi_toliq_malumotlar.pdf", e.currentTarget);
     });
 
-    // Inline Receipt Preview Modal (exact view opened by scanning the QR code!)
+    // Inline Receipt Preview Modal (native HTML — works cleanly on iPhone, Android & Desktop!)
     let currentReceiptMeta = null;
-    async function openReceiptPreview(orderId) {
+    async function openReceiptPreview(orderId, isAdminView = true) {
       const modal = document.getElementById("receipt-preview-modal");
-      const iframe = document.getElementById("rp-iframe");
+      const body = document.getElementById("rp-native-body");
       const titleEl = document.getElementById("rp-title");
-      if (!modal || !iframe) return;
+      if (!modal || !body) return;
       if (titleEl) titleEl.textContent = `🧾 Buyurtma cheki #${orderId}`;
-      iframe.src = "about:blank";
+      body.innerHTML = `<div style="text-align:center;padding:24px;color:#475569;">Yuklanmoqda...</div>`;
       modal.classList.remove("hidden");
       try {
-        const res = await apiFetch(`/api/orders/${orderId}/receipt-link`);
+        const endpoint = isAdminView
+          ? `/api/admin/orders/${orderId}/receipt-link`
+          : `/api/orders/${orderId}/receipt-link`;
+        const res = await apiFetch(endpoint);
         currentReceiptMeta = res;
-        iframe.src = res.url;
+        const r = res.receipt || {};
+        const payMap = { naqd: "💵 Naqd (yetkazib berishda)", karta: "💳 Karta", demo_card: "💳 Karta" };
+        const payTxt = payMap[(r.payment_method || "").toLowerCase()] || r.payment_method || "-";
+        const rowsHtml = (r.items || [])
+          .map(
+            (it) => `
+            <tr>
+              <td style="padding:6px 4px;border-bottom:1px solid #e2e8f0;">
+                <strong>${escapeHtml(it.product_name)}</strong><br/>
+                <span style="color:#64748b;font-size:11px;">${escapeHtml(it.size)}</span>
+              </td>
+              <td style="padding:6px 4px;text-align:center;border-bottom:1px solid #e2e8f0;">${it.quantity}</td>
+              <td style="padding:6px 4px;text-align:right;border-bottom:1px solid #e2e8f0;">${formatUZS(it.unit_price)}</td>
+              <td style="padding:6px 4px;text-align:right;border-bottom:1px solid #e2e8f0;font-weight:700;">${formatUZS(it.subtotal)}</td>
+            </tr>`
+          )
+          .join("");
+        const mapBtn =
+          r.latitude != null && r.longitude != null
+            ? `<div style="margin-top:8px;text-align:center;">
+                 <a href="https://maps.google.com/?q=${encodeURIComponent(r.latitude)},${encodeURIComponent(r.longitude)}"
+                    target="_blank" rel="noopener" style="color:#0f766e;font-weight:700;font-size:12px;">
+                   🗺 Xaritada lokatsiyani ochish
+                 </a>
+               </div>`
+            : "";
+
+        body.innerHTML = `
+          <div style="text-align:center;border-bottom:2px dashed #cbd5e1;padding-bottom:10px;margin-bottom:10px;">
+            <div style="font-size:20px;font-weight:800;color:#0f766e;">Sochiqchi Urgut</div>
+            <div style="font-size:11px;color:#475569;font-weight:600;">BUYURTMA CHEKI #${r.id} · ${escapeHtml(r.created_at || "")}</div>
+          </div>
+          <div style="font-size:12px;line-height:1.5;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:10px;">
+            <div><strong>Mijoz:</strong> ${escapeHtml(r.customer_name || "-")}</div>
+            <div><strong>Telefon:</strong> ${escapeHtml(r.customer_phone || "-")}</div>
+            <div><strong>Manzil:</strong> ${escapeHtml(r.delivery_address || "-")}</div>
+            <div><strong>To‘lov:</strong> ${escapeHtml(payTxt)}</div>
+            ${r.note ? `<div><strong>Izoh:</strong> ${escapeHtml(r.note)}</div>` : ""}
+            ${r.admin_note ? `<div><strong>Admin/kuryer:</strong> ${escapeHtml(r.admin_note)}</div>` : ""}
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:10px;">
+            <thead>
+              <tr style="background:#0f766e;color:#fff;">
+                <th style="padding:6px 4px;text-align:left;">Mahsulot</th>
+                <th style="padding:6px 4px;text-align:center;">Soni</th>
+                <th style="padding:6px 4px;text-align:right;">Narxi</th>
+                <th style="padding:6px 4px;text-align:right;">Jami</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <div style="display:flex;justify-content:space-between;align-items:center;background:#e6f4f2;border:1.5px solid #0f766e;border-radius:10px;padding:8px 10px;font-size:15px;font-weight:800;color:#0f766e;margin-bottom:10px;">
+            <span>JAMI:</span>
+            <span>${formatUZS(r.total_amount)}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;border:1px solid #cbd5e1;border-radius:10px;padding:8px;">
+            <img src="${escapeHtml(res.qr_svg_url)}" alt="QR kod" style="width:92px;height:92px;flex-shrink:0;" />
+            <div style="font-size:11px;color:#475569;line-height:1.4;">
+              <strong>QR kod</strong><br/>
+              Skaner qilganda aynan shu chek va lokatsiya ochiladi.<br/>
+              <em>Xaridingiz uchun rahmat!</em>
+            </div>
+          </div>
+          ${mapBtn}
+        `;
       } catch (err) {
         modal.classList.add("hidden");
         showToast(err.message || "Chekni ochib bo‘lmadi.");
@@ -2279,12 +2346,15 @@
     }
 
     document.getElementById("close-rp-btn")?.addEventListener("click", () => {
-      const iframe = document.getElementById("rp-iframe");
-      if (iframe) iframe.src = "about:blank";
       document.getElementById("receipt-preview-modal")?.classList.add("hidden");
     });
     document.getElementById("rp-download-pdf-btn")?.addEventListener("click", (e) => {
       if (!currentReceiptMeta) return;
+      const fullPdf = currentReceiptMeta.full_pdf_url || (window.location.origin + currentReceiptMeta.pdf_url);
+      if (tg && typeof tg.openLink === "function") {
+        tg.openLink(fullPdf);
+        return;
+      }
       downloadPdf(
         currentReceiptMeta.pdf_url,
         `Sochiqchi_chek_${currentReceiptMeta.order_id}.pdf`,
@@ -2293,7 +2363,12 @@
     });
     document.getElementById("rp-open-tab-btn")?.addEventListener("click", () => {
       if (!currentReceiptMeta) return;
-      window.open(currentReceiptMeta.url, "_blank", "noopener");
+      const fullUrl = currentReceiptMeta.full_url || (window.location.origin + currentReceiptMeta.url);
+      if (tg && typeof tg.openLink === "function") {
+        tg.openLink(fullUrl);
+      } else {
+        window.open(fullUrl, "_blank", "noopener");
+      }
     });
 
     document.addEventListener("click", (e) => {
@@ -2301,7 +2376,8 @@
       if (!btn) return;
       const oid = Number(btn.dataset.viewReceipt);
       if (!oid) return;
-      openReceiptPreview(oid);
+      const isAdm = btn.dataset.receiptAdmin === "1";
+      openReceiptPreview(oid, isAdm);
     });
 
     // Broadcast message to ALL customers modal
