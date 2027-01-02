@@ -27,6 +27,32 @@ async def upload_receipt(
     return {"receipt_url": receipt_url}
 
 
+def attach_item_images(db: Session, orders: List[Order]) -> None:
+    """Attach product_image_url to each OrderItem without changing DB schema."""
+    prod_ids = {
+        it.product_id
+        for o in orders
+        for it in (o.items or [])
+        if it.product_id is not None
+    }
+    if not prod_ids:
+        return
+    prods = list(
+        db.scalars(
+            select(Product)
+            .options(selectinload(Product.image_rows))
+            .where(Product.id.in_(prod_ids))
+        ).unique().all()
+    )
+    img_map = {}
+    for p in prods:
+        urls = p.images
+        img_map[p.id] = urls[0] if urls else p.image_url
+    for o in orders:
+        for it in o.items or []:
+            setattr(it, "product_image_url", img_map.get(it.product_id))
+
+
 @router.get("/my", response_model=List[OrderOut])
 def list_my_orders(
     current_user: User = Depends(get_current_user),
@@ -38,7 +64,36 @@ def list_my_orders(
         .where(Order.user_id == current_user.id)
         .order_by(Order.created_at.desc())
     )
-    return list(db.scalars(stmt).unique().all())
+    orders = list(db.scalars(stmt).unique().all())
+    attach_item_images(db, orders)
+    return orders
+
+
+@router.get("/{order_id}/receipt-pdf")
+def download_order_receipt_pdf(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    from fastapi.responses import Response
+    from app.auth import is_whitelisted_admin
+    from app.pdf_reports import generate_order_receipt_pdf
+
+    order = db.scalar(
+        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+    )
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Buyurtma topilmadi.")
+    is_adm = is_whitelisted_admin(current_user.telegram_id, current_user.username, settings)
+    if order.user_id != current_user.id and not is_adm:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ruxsat yo'q.")
+    pdf_bytes = generate_order_receipt_pdf(order)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="Sochiqchi_chek_{order.id}.pdf"'},
+    )
 
 
 @router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
@@ -212,5 +267,9 @@ def create_order(
 
         for pid in updated_product_ids:
             background_tasks.add_task(update_product_channel_posts, pid)
+    if current_user.telegram_id and current_user.telegram_id > 0:
+        from bot.notifications import send_order_receipt_pdf_to_user
+
+        background_tasks.add_task(send_order_receipt_pdf_to_user, current_user.telegram_id, order.id)
 
     return order

@@ -646,14 +646,23 @@
           📍 Manzil: <strong>${escapeHtml(o.delivery_address || "-")}</strong>
           ${o.note ? `<br/>📝 ${escapeHtml(o.note)}` : ""}
         </div>
-        <ul class="order-items-ul">
+        <div style="display:flex;flex-direction:column;gap:6px;margin:8px 0;">
           ${(o.items || [])
-            .map(
-              (it) =>
-                `<li>${escapeHtml(it.product_name)} (${escapeHtml(it.size)}) × ${it.quantity} — <strong>${formatUZS(it.subtotal)}</strong></li>`
-            )
+            .map((it) => {
+              const imgSrc = it.product_image_url ? escapeHtml(it.product_image_url) : PLACEHOLDER_SVG;
+              return `
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <img src="${imgSrc}" alt="${escapeHtml(it.product_name)}"
+                    onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"
+                    style="width:42px;height:42px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid var(--border);" />
+                  <div style="font-size:12px;line-height:1.3;min-width:0;">
+                    <strong>${escapeHtml(it.product_name)}</strong> (${escapeHtml(it.size)}) × ${it.quantity}<br/>
+                    <span style="color:#34d399;font-weight:700;">${formatUZS(it.subtotal)}</span>
+                  </div>
+                </div>`;
+            })
             .join("")}
-        </ul>
+        </div>
         ${mapHtml}
         ${receiptHtml}
         ${adminNoteHtml}
@@ -663,13 +672,17 @@
           ${
             isAdmin
               ? `<div class="order-actions">
+                  <button type="button" class="btn btn-primary btn-sm" data-receipt-pdf="${o.id}">🧾 Chek PDF</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-edit-order="${o.id}">✏️ Tahrirlash</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-note-order="${o.id}">📝 Izoh</button>
                   ${o.status !== "accepted" && o.status !== "completed" ? `<button type="button" class="btn btn-primary btn-sm" data-order-status="accepted" data-order-id="${o.id}">Qabul qilish</button>` : ""}
                   ${o.status === "accepted" ? `<button type="button" class="btn btn-success btn-sm" data-order-status="completed" data-order-id="${o.id}">Yakunlash</button>` : ""}
                   ${o.status !== "rejected" && o.status !== "completed" ? `<button type="button" class="btn btn-danger btn-sm" data-order-status="rejected" data-order-id="${o.id}">Rad etish</button>` : ""}
                 </div>`
-              : `<button type="button" class="btn btn-ghost btn-sm" data-reorder-id="${o.id}">🔄 Qayta buyurtma</button>`
+              : `<div class="order-actions">
+                  <button type="button" class="btn btn-primary btn-sm" data-receipt-pdf="${o.id}">🧾 Chek PDF</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-reorder-id="${o.id}">🔄 Qayta buyurtma</button>
+                </div>`
           }
         </div>
       </div>
@@ -2203,6 +2216,15 @@
     });
     document.getElementById("export-full-pdf-btn")?.addEventListener("click", (e) => {
       downloadPdf("/api/admin/reports/full-pdf", "sochiqchi_toliq_malumotlar.pdf", e.currentTarget);
+    });
+
+    // Download QR-coded delivery receipt PDF for any order (Admin & Customer)
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-receipt-pdf]");
+      if (!btn) return;
+      const oid = Number(btn.dataset.receiptPdf);
+      if (!oid) return;
+      downloadPdf(`/api/orders/${oid}/receipt-pdf`, `Sochiqchi_chek_${oid}.pdf`, btn);
     });
 
     // Broadcast message to ALL customers modal

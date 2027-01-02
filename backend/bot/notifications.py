@@ -625,3 +625,30 @@ async def dispatch_reminder(title: str, message_text: str, target: str) -> tuple
             failed += 1
             logger.warning("Eslatma (%s) yuborilmadi: %s", chat_id, exc)
     return (sent, failed)
+
+
+async def send_order_receipt_pdf_to_user(telegram_id: int, order_id: int) -> None:
+    """Send the A5 delivery receipt PDF with QR code to the customer via Telegram."""
+    from aiogram.types import BufferedInputFile
+    from sqlalchemy.orm import selectinload
+    from app.models import Order
+    from app.pdf_reports import generate_order_receipt_pdf
+
+    bot = get_bot()
+    if bot is None or not telegram_id or telegram_id <= 0:
+        return
+    try:
+        with SessionLocal() as db:
+            order = db.scalar(
+                select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+            )
+            if order is None:
+                return
+            pdf_bytes = generate_order_receipt_pdf(order)
+        await bot.send_document(
+            chat_id=telegram_id,
+            document=BufferedInputFile(pdf_bytes, filename=f"Sochiqchi_chek_{order_id}.pdf"),
+            caption=f"🧾 <b>Buyurtma cheki #{order_id}</b>\nYetkazib berish va tekshirish uchun QR kodli chek.",
+        )
+    except Exception as exc:
+        logger.warning("Buyurtma cheki PDF (%s, #%s) yuborilmadi: %s", telegram_id, order_id, exc)

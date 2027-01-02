@@ -588,7 +588,11 @@ def admin_list_orders(
             )
         elif status_filter in VALID_ORDER_STATUSES:
             stmt = stmt.where(Order.status == status_filter)
-    return list(db.scalars(stmt).unique().all())
+    orders = list(db.scalars(stmt).unique().all())
+    from app.routers.orders import attach_item_images
+
+    attach_item_images(db, orders)
+    return orders
 
 
 @router.patch("/orders/{order_id}/status", response_model=OrderOut)

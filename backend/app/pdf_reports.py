@@ -420,3 +420,121 @@ def generate_orders_report_pdf(db: Session) -> bytes:
         _add_orders_section(story, done_orders, "2. Tugallangan buyurtmalar", section, cell, header_bg=PRIMARY)
 
     return _build_pdf(build)
+
+
+def generate_order_receipt_pdf(order: Order) -> bytes:
+    """Generate a compact A5 delivery receipt PDF with QR code for both courier and customer."""
+    from reportlab.lib.pagesizes import A5
+    from reportlab.graphics.barcode import qr
+    from reportlab.graphics.shapes import Drawing
+
+    title, subtitle, section, cell, cell_bold = _make_styles()
+    pay_map = {"naqd": "Naqd (yetkazib berishda)", "karta": "Karta (chek yuborilgan)", "demo_card": "Karta"}
+    pay_txt = pay_map.get((order.payment_method or "").lower(), order.payment_method or "-")
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A5,
+        leftMargin=12 * mm,
+        rightMargin=12 * mm,
+        topMargin=12 * mm,
+        bottomMargin=12 * mm,
+    )
+    story = []
+    story.append(Paragraph("Sochiqchi Urgut", title))
+    story.append(
+        Paragraph(
+            _clean(f"BUYURTMA CHEKI #{order.id}  |  {_fmt_dt(order.created_at)} (Toshkent)"),
+            subtitle,
+        )
+    )
+
+    info_rows = [
+        ["Maydon", "Ma'lumot"],
+        [Paragraph("Mijoz", cell_bold), Paragraph(_clean(order.customer_name), cell_bold)],
+        [Paragraph("Telefon", cell_bold), Paragraph(_clean(order.customer_phone), cell)],
+        [Paragraph("Manzil", cell_bold), Paragraph(_clean(order.delivery_address or "-"), cell)],
+        [Paragraph("To'lov turi", cell_bold), Paragraph(_clean(pay_txt), cell)],
+    ]
+    if order.note:
+        info_rows.append([Paragraph("Mijoz izohi", cell_bold), Paragraph(_clean(order.note), cell)])
+    if order.admin_note:
+        info_rows.append([Paragraph("Admin/kuryer", cell_bold), Paragraph(_clean(order.admin_note), cell)])
+
+    story.append(_styled_table(info_rows, [32 * mm, 92 * mm]))
+    story.append(Spacer(1, 6))
+
+    story.append(Paragraph("Mahsulotlar:", section))
+    item_rows = [["Nomi", "Razmer", "Soni", "Narxi", "Jami"]]
+    for it in order.items or []:
+        item_rows.append([
+            Paragraph(_clean(it.product_name), cell),
+            Paragraph(_clean(it.size), cell),
+            Paragraph(f"{it.quantity}", cell),
+            Paragraph(_clean(_uzs(it.unit_price)), cell),
+            Paragraph(_clean(_uzs(it.subtotal)), cell_bold),
+        ])
+    story.append(_styled_table(item_rows, [40 * mm, 24 * mm, 12 * mm, 24 * mm, 24 * mm]))
+    story.append(Spacer(1, 8))
+
+    total_tbl = Table(
+        [[Paragraph("JAMI TO'LOV:", cell_bold), Paragraph(_clean(_uzs(order.total_amount)), ParagraphStyle("Tot", parent=cell_bold, fontSize=12, textColor=PRIMARY, alignment=2))]],
+        colWidths=[62 * mm, 62 * mm],
+    )
+    total_tbl.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), PRIMARY_LIGHT),
+            ("BOX", (0, 0), (-1, -1), 0.8, PRIMARY),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ])
+    )
+    story.append(total_tbl)
+    story.append(Spacer(1, 10))
+
+    # Build QR code with order summary & map link (if available)
+    qr_lines = [
+        f"Sochiqchi Urgut | Chek #{order.id}",
+        f"Mijoz: {_clean(order.customer_name)}",
+        f"Tel: {_clean(order.customer_phone)}",
+        f"Jami: {_uzs(order.total_amount)}",
+    ]
+    if order.latitude is not None and order.longitude is not None:
+        qr_lines.append(f"Xarita: https://maps.google.com/?q={order.latitude},{order.longitude}")
+    else:
+        qr_lines.append("https://t.me/Sochiqchiurgutbot")
+    qr_data = "\n".join(qr_lines)
+
+    qr_widget = qr.QrCodeWidget(qr_data)
+    bounds = qr_widget.getBounds()
+    w = bounds[2] - bounds[0]
+    h = bounds[3] - bounds[1]
+    qr_size = 36 * mm
+    d = Drawing(qr_size, qr_size, transform=[qr_size / w, 0, 0, qr_size / h, 0, 0])
+    d.add(qr_widget)
+
+    qr_note = Paragraph(
+        "<b>QR kod</b><br/>Dastavchik buyurtmani tekshirish yoki mijoz lokatsiyasini ochish uchun skanerlashi mumkin.<br/><br/>"
+        "<i>Sochiqchi Urgut — xaridingiz uchun rahmat!</i>",
+        cell,
+    )
+    qr_tbl = Table([[d, qr_note]], colWidths=[42 * mm, 82 * mm])
+    qr_tbl.setStyle(
+        TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("BOX", (0, 0), (-1, -1), 0.4, BORDER),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ])
+    )
+    story.append(qr_tbl)
+
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()

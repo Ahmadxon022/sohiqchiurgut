@@ -113,6 +113,7 @@ class OrderItemOut(BaseModel):
     unit_price: int
     quantity: int
     subtotal: int
+    product_image_url: Optional[str] = None
 
 
 class OrderOut(BaseModel):
