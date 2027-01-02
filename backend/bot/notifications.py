@@ -361,9 +361,11 @@ async def announce_restock_to_channels(
     product_name: str,
     restocked_lines: list[str],
 ) -> None:
-    """Reply to the original channel post announcing that previously out-of-stock sizes are back in stock."""
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-    from app.models import BotChannel, ChannelPost
+    """Reply to the original channel post with product photo announcing that previously out-of-stock sizes are back in stock."""
+    from pathlib import Path
+    from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+    from sqlalchemy.orm import selectinload
+    from app.models import BotChannel, ChannelPost, Product, StoredFile
 
     bot = get_bot()
     if bot is None:
@@ -383,7 +385,30 @@ async def announce_restock_to_channels(
         + f"\n\n🛍 Buyurtma berish: @{bot_username}"
     )
 
+    photo_item: tuple[str, bytes] | None = None
     with SessionLocal() as db:
+        product = db.scalar(
+            select(Product)
+            .options(selectinload(Product.image_rows))
+            .where(Product.id == product_id)
+        )
+        if product is not None:
+            img_urls = [r.image_url for r in sorted(product.image_rows, key=lambda x: x.sort_order) if r.image_url]
+            if not img_urls and product.image_url:
+                img_urls = [product.image_url]
+            for url in img_urls:
+                if not url.startswith("/uploads/"):
+                    continue
+                fname = Path(url).name
+                disk_path = settings.upload_path / fname
+                if disk_path.exists() and disk_path.is_file():
+                    photo_item = (fname, disk_path.read_bytes())
+                    break
+                sf = db.get(StoredFile, fname)
+                if sf is not None and sf.data:
+                    photo_item = (fname, sf.data)
+                    break
+
         posts = list(
             db.scalars(
                 select(ChannelPost)
@@ -402,13 +427,24 @@ async def announce_restock_to_channels(
 
     for ch in active_channels:
         prev_post = latest_by_chat.get(ch.chat_id)
+        reply_id = prev_post.message_id if prev_post else None
         try:
-            await bot.send_message(
-                chat_id=ch.chat_id,
-                text=text,
-                reply_to_message_id=prev_post.message_id if prev_post else None,
-                reply_markup=kb,
-            )
+            if photo_item is not None:
+                fname, raw = photo_item
+                await bot.send_photo(
+                    chat_id=ch.chat_id,
+                    photo=BufferedInputFile(raw, filename=fname),
+                    caption=text,
+                    reply_to_message_id=reply_id,
+                    reply_markup=kb,
+                )
+            else:
+                await bot.send_message(
+                    chat_id=ch.chat_id,
+                    text=text,
+                    reply_to_message_id=reply_id,
+                    reply_markup=kb,
+                )
         except Exception as exc:
             logger.warning("Restock e'loni kanalga (%s) yuborilmadi: %s", ch.chat_id, exc)
 
