@@ -628,11 +628,11 @@ async def dispatch_reminder(title: str, message_text: str, target: str) -> tuple
 
 
 async def send_order_receipt_pdf_to_user(telegram_id: int, order_id: int) -> None:
-    """Send the A5 delivery receipt PDF with QR code to the customer via Telegram."""
+    """Send the QR-coded receipt IMAGE (PNG) combined with full order details in ONE single Telegram message."""
     from aiogram.types import BufferedInputFile
     from sqlalchemy.orm import selectinload
     from app.models import Order
-    from app.pdf_reports import generate_order_receipt_pdf
+    from app.pdf_reports import generate_order_receipt_png
 
     bot = get_bot()
     if bot is None or not telegram_id or telegram_id <= 0:
@@ -644,11 +644,27 @@ async def send_order_receipt_pdf_to_user(telegram_id: int, order_id: int) -> Non
             )
             if order is None:
                 return
-            pdf_bytes = generate_order_receipt_pdf(order)
-        await bot.send_document(
+            png_bytes = generate_order_receipt_png(order)
+            items_lines = [
+                f"• {html.escape(it.product_name)} ({html.escape(it.size)}) × {it.quantity} = <b>{format_uzs(int(it.subtotal))}</b>"
+                for it in (order.items or [])
+            ]
+            pay_label = PAYMENT_LABELS.get(order.payment_method, order.payment_method)
+            caption = (
+                f"🧾 <b>Buyurtma #{order.id} — qabul qilindi!</b>\n\n"
+                f"👤 Mijoz: <b>{html.escape(order.customer_name)}</b>\n"
+                f"📞 Tel: <b>{html.escape(order.customer_phone)}</b>\n"
+                f"📍 Manzil: <b>{html.escape(order.delivery_address or '-')}</b>\n"
+                f"💳 To‘lov: {pay_label}\n\n"
+                f"<b>Mahsulotlar:</b>\n"
+                + "\n".join(items_lines)
+                + f"\n\n💰 <b>Jami: {format_uzs(int(order.total_amount))}</b>\n\n"
+                "Sochiqchi Urgut — xaridingiz uchun rahmat!"
+            )
+        await bot.send_photo(
             chat_id=telegram_id,
-            document=BufferedInputFile(pdf_bytes, filename=f"Sochiqchi_chek_{order_id}.pdf"),
-            caption=f"🧾 <b>Buyurtma cheki #{order_id}</b>\nYetkazib berish va tekshirish uchun QR kodli chek.",
+            photo=BufferedInputFile(png_bytes, filename=f"Sochiqchi_chek_{order_id}.png"),
+            caption=caption[:1020],
         )
     except Exception as exc:
-        logger.warning("Buyurtma cheki PDF (%s, #%s) yuborilmadi: %s", telegram_id, order_id, exc)
+        logger.warning("Buyurtma cheki rasmi (%s, #%s) yuborilmadi: %s", telegram_id, order_id, exc)

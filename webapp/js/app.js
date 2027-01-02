@@ -652,9 +652,9 @@
               const imgSrc = it.product_image_url ? escapeHtml(it.product_image_url) : PLACEHOLDER_SVG;
               return `
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <img src="${imgSrc}" alt="${escapeHtml(it.product_name)}"
+                  <img src="${imgSrc}" alt="${escapeHtml(it.product_name)}" data-zoom-img="${imgSrc}"
                     onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"
-                    style="width:42px;height:42px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid var(--border);" />
+                    style="width:44px;height:44px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid var(--border);cursor:zoom-in;" />
                   <div style="font-size:12px;line-height:1.3;min-width:0;">
                     <strong>${escapeHtml(it.product_name)}</strong> (${escapeHtml(it.size)}) × ${it.quantity}<br/>
                     <span style="color:#34d399;font-weight:700;">${formatUZS(it.subtotal)}</span>
@@ -2378,6 +2378,21 @@
       if (!oid) return;
       const isAdm = btn.dataset.receiptAdmin === "1";
       openReceiptPreview(oid, isAdm);
+    });
+
+    // Fullscreen image zoom lightbox (order thumbnails)
+    const imgZoomModal = document.getElementById("img-zoom-modal");
+    const imgZoomEl = document.getElementById("img-zoom-el");
+    const closeImgZoom = () => imgZoomModal?.classList.add("hidden");
+    document.getElementById("close-img-zoom-btn")?.addEventListener("click", closeImgZoom);
+    imgZoomModal?.addEventListener("click", (e) => {
+      if (e.target === imgZoomModal) closeImgZoom();
+    });
+    document.addEventListener("click", (e) => {
+      const img = e.target.closest("[data-zoom-img]");
+      if (!img || !imgZoomModal || !imgZoomEl) return;
+      imgZoomEl.src = img.dataset.zoomImg || img.src;
+      imgZoomModal.classList.remove("hidden");
     });
 
     // Broadcast message to ALL customers modal

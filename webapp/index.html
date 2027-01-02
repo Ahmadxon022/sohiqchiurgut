@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=20" />
+  <link rel="stylesheet" href="/css/styles.css?v=21" />
 </head>
 <body>
   <div id="app">
@@ -797,6 +797,16 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=20"></script>
+  <!-- FULLSCREEN IMAGE ZOOM LIGHTBOX (used by order item thumbnails) -->
+  <div id="img-zoom-modal" class="modal hidden" role="dialog" aria-modal="true" style="background:rgba(0,0,0,0.92);">
+    <div style="position:relative;max-width:94vw;max-height:90vh;display:flex;align-items:center;justify-content:center;">
+      <button type="button" id="close-img-zoom-btn" class="icon-close" aria-label="Yopish"
+        style="position:fixed;top:14px;right:14px;z-index:20;">✕</button>
+      <img id="img-zoom-el" src="" alt="Rasm"
+        style="max-width:92vw;max-height:85vh;object-fit:contain;border-radius:12px;" />
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=21"></script>
 </body>
 </html>

@@ -406,14 +406,9 @@ def create_app() -> FastAPI:
       <tbody>{items_html}</tbody>
     </table>
     <div class="total"><span>JAMI:</span><span>{fmt(order.total_amount)}</span></div>
-    <div class="qr-box">
+    <div class="qr-box" style="margin-bottom:0;">
       <img src="/receipt/{order.id}/qr.svg?sig={_h.escape(sig)}" alt="QR kod"/>
-      <p><strong>QR kod</strong><br/>Dastavchik buyurtmani tekshirish yoki lokatsiyani ochish uchun skanerlashi mumkin.<br/><em>Xaridingiz uchun rahmat!</em></p>
-    </div>
-    <div class="actions">
-      <button class="btn" onclick="window.print()">🖨 Chop etish</button>
-      <a class="btn btn-sec" href="/receipt/{order.id}/pdf?sig={_h.escape(sig)}">📄 PDF yuklash</a>
-      {map_block}
+      <p><strong>QR kod</strong><br/>Sochiqchi Urgut — elektron buyurtma cheki.<br/><em>Xaridingiz uchun rahmat!</em></p>
     </div>
   </div>
 </body>

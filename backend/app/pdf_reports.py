@@ -549,3 +549,142 @@ def generate_qr_svg(data: str, size_px: int = 180) -> bytes:
     d = Drawing(size_px, size_px, transform=[size_px / w, 0, 0, size_px / h, 0, 0])
     d.add(qr_widget)
     return renderSVG.drawToString(d).encode("utf-8")
+
+
+def _load_pil_font(size: int, bold: bool = False):
+    from pathlib import Path
+    from PIL import ImageFont
+
+    candidates = (
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "C:/Windows/Fonts/arialbd.ttf",
+            "C:/Windows/Fonts/segoeuib.ttf",
+        ]
+        if bold
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "C:/Windows/Fonts/arial.ttf",
+            "C:/Windows/Fonts/segoeui.ttf",
+        ]
+    )
+    for p in candidates:
+        if Path(p).exists():
+            try:
+                return ImageFont.truetype(p, size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
+def generate_order_receipt_png(order: Order) -> bytes:
+    """Generate a crisp PNG receipt image with QR code to send directly to customers as a Telegram photo."""
+    import qrcode
+    from PIL import Image, ImageDraw
+    from app.auth import make_receipt_sig
+    from app.config import get_settings
+
+    settings = get_settings()
+    base_url = (settings.webapp_url or "https://sohiqchiurgut.onrender.com").rstrip("/")
+    sig = make_receipt_sig(order.id, settings)
+    qr_url = f"{base_url}/receipt/{order.id}?sig={sig}"
+
+    pay_map = {"naqd": "Naqd (yetkazib berishda)", "karta": "Karta", "demo_card": "Karta"}
+    pay_txt = pay_map.get((order.payment_method or "").lower(), order.payment_method or "-")
+
+    f_title = _load_pil_font(34, bold=True)
+    f_sub = _load_pil_font(18, bold=False)
+    f_bold = _load_pil_font(19, bold=True)
+    f_reg = _load_pil_font(18, bold=False)
+    f_small = _load_pil_font(15, bold=False)
+    f_total = _load_pil_font(26, bold=True)
+
+    width = 680
+    items = list(order.items or [])
+    extra_lines = (1 if order.note else 0) + (1 if order.admin_note else 0)
+    height = 540 + len(items) * 58 + extra_lines * 28
+
+    img = Image.new("RGB", (width, height), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+
+    primary = (15, 118, 110)
+    primary_light = (230, 244, 242)
+    dark = (15, 23, 42)
+    muted = (71, 85, 105)
+    border = (203, 213, 225)
+    row_alt = (248, 250, 252)
+
+    y = 28
+    # Header
+    draw.text((width // 2, y), "Sochiqchi Urgut", fill=primary, font=f_title, anchor="ma")
+    y += 46
+    draw.text(
+        (width // 2, y),
+        _clean(f"BUYURTMA CHEKI #{order.id}  |  {_fmt_dt(order.created_at)}"),
+        fill=muted,
+        font=f_sub,
+        anchor="ma",
+    )
+    y += 32
+    draw.line([(30, y), (width - 30, y)], fill=border, width=2)
+    y += 18
+
+    # Customer meta box
+    meta_lines = [
+        ("Mijoz:", _clean(order.customer_name)),
+        ("Telefon:", _clean(order.customer_phone)),
+        ("Manzil:", _clean(order.delivery_address or "-")[:48]),
+        ("To'lov:", _clean(pay_txt)),
+    ]
+    if order.note:
+        meta_lines.append(("Izoh:", _clean(order.note)[:48]))
+    if order.admin_note:
+        meta_lines.append(("Kuryer:", _clean(order.admin_note)[:48]))
+
+    box_h = len(meta_lines) * 28 + 20
+    draw.rounded_rectangle([(30, y), (width - 30, y + box_h)], radius=12, fill=row_alt, outline=border, width=1)
+    my = y + 12
+    for label, val in meta_lines:
+        draw.text((46, my), label, fill=dark, font=f_bold)
+        draw.text((155, my), val, fill=muted, font=f_reg)
+        my += 28
+    y += box_h + 18
+
+    # Table header
+    draw.rectangle([(30, y), (width - 30, y + 36)], fill=primary)
+    draw.text((42, y + 8), "Mahsulot", fill=(255, 255, 255), font=f_bold)
+    draw.text((405, y + 8), "Soni", fill=(255, 255, 255), font=f_bold, anchor="ma")
+    draw.text((640, y + 8), "Summa", fill=(255, 255, 255), font=f_bold, anchor="ra")
+    y += 36
+
+    for idx, it in enumerate(items):
+        bg = (255, 255, 255) if idx % 2 == 0 else row_alt
+        draw.rectangle([(30, y), (width - 30, y + 54)], fill=bg, outline=border, width=1)
+        draw.text((42, y + 6), _clean(it.product_name)[:32], fill=dark, font=f_bold)
+        draw.text((42, y + 29), _clean(f"{it.size}  ({_uzs(it.unit_price)})"), fill=muted, font=f_small)
+        draw.text((405, y + 16), f"x{it.quantity}", fill=dark, font=f_bold, anchor="ma")
+        draw.text((640, y + 16), _clean(_uzs(it.subtotal)), fill=primary, font=f_bold, anchor="ra")
+        y += 54
+
+    y += 16
+    # Total bar
+    draw.rounded_rectangle([(30, y), (width - 30, y + 56)], radius=12, fill=primary_light, outline=primary, width=2)
+    draw.text((48, y + 14), "JAMI:", fill=primary, font=f_total)
+    draw.text((width - 48, y + 14), _clean(_uzs(order.total_amount)), fill=primary, font=f_total, anchor="ra")
+    y += 74
+
+    # QR Code box
+    qr_img = qrcode.make(qr_url).convert("RGB").resize((156, 156))
+    draw.rounded_rectangle([(30, y), (width - 30, y + 180)], radius=12, fill=(255, 255, 255), outline=border, width=1)
+    img.paste(qr_img, (44, y + 12))
+    draw.text((220, y + 40), "QR kod", fill=dark, font=f_bold)
+    draw.text((220, y + 72), "Skaner qilganda aynan shu", fill=muted, font=f_reg)
+    draw.text((220, y + 96), "buyurtma cheki ochiladi.", fill=muted, font=f_reg)
+    draw.text((220, y + 132), "Xaridingiz uchun rahmat!", fill=primary, font=f_bold)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf.getvalue()
