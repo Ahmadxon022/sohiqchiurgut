@@ -148,9 +148,12 @@ def _parse_variants(variants_json: str) -> List[dict]:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Mahsulot soni manfiy bo'lishi mumkin emas.",
                 )
+        raw_color = str(entry.get("color", "") or "").strip()
+        color_val: Optional[str] = raw_color[:60] if raw_color else None
         parsed.append(
             {
                 "size": size[:60],
+                "color": color_val,
                 "price": price,
                 "stock": stock_val,
                 "is_available": bool(entry.get("is_available", True)),
@@ -460,7 +463,7 @@ async def admin_create_product(
             "images": [r.image_url for r in sorted(created.image_rows, key=lambda x: x.sort_order)]
             or ([created.image_url] if created.image_url else []),
             "variants": [
-                {"size": v.size, "price": v.price, "stock": v.stock}
+                {"size": v.size, "color": v.color, "price": v.price, "stock": v.stock}
                 for v in created.variants
             ],
         }

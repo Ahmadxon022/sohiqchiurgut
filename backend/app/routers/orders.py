@@ -261,6 +261,7 @@ def create_order(
                 variant_id=variant.id,
                 product_name=product.name,
                 size=variant.size,
+                color=variant.color,
                 unit_price=variant.price,
                 quantity=item.quantity,
                 subtotal=subtotal,

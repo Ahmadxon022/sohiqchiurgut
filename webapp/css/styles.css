@@ -578,9 +578,9 @@ html, body {
 
 .variant-labels {
   display: grid;
-  grid-template-columns: 1.2fr 1fr 0.75fr 32px;
-  gap: 6px;
-  font-size: 11px;
+  grid-template-columns: 1fr 0.9fr 0.95fr 0.65fr 28px;
+  gap: 4px;
+  font-size: 10px;
   color: var(--muted);
   margin-bottom: 2px;
   padding: 0 2px;
@@ -588,8 +588,8 @@ html, body {
 
 .variant-row {
   display: grid;
-  grid-template-columns: 1.2fr 1fr 0.75fr 32px;
-  gap: 6px;
+  grid-template-columns: 1fr 0.9fr 0.95fr 0.65fr 28px;
+  gap: 4px;
   align-items: center;
 }
 
@@ -597,13 +597,13 @@ html, body {
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
-  padding: 9px 8px;
-  font-size: 13px;
+  padding: 8px 6px;
+  font-size: 12px;
 }
 
 .variant-row .remove-var-btn {
-  padding: 8px 0;
-  width: 32px;
+  padding: 7px 0;
+  width: 28px;
   text-align: center;
 }
 

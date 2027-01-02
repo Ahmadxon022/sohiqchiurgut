@@ -174,8 +174,9 @@ def _build_product_channel_caption(product_data: Dict[str, Any], bot_username: s
             stock_txt = " — ❌ Qolmagan"
         else:
             stock_txt = f" — 📦 {int(stock)} dona"
+        color_str = f" ({html.escape(str(v['color']))})" if v.get("color") else ""
         variant_lines.append(
-            f"• <b>{html.escape(str(v['size']))}</b>: <b>{format_uzs(int(v['price']))}</b>{stock_txt}"
+            f"• <b>{html.escape(str(v['size']))}</b>{color_str}: <b>{format_uzs(int(v['price']))}</b>{stock_txt}"
         )
 
     desc = html.escape(str(product_data.get("description") or "").strip())
@@ -323,7 +324,7 @@ async def update_product_channel_posts(product_id: int) -> None:
             "category": product.category,
             "description": product.description,
             "variants": [
-                {"size": v.size, "price": v.price, "stock": v.stock}
+                {"size": v.size, "color": v.color, "price": v.price, "stock": v.stock}
                 for v in product.variants
             ],
         }

@@ -450,10 +450,11 @@
                   .map(
                     (v) => {
                       const vOut = v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0;
+                      const label = v.color ? `${v.size} · ${v.color}` : v.size;
                       return `
                     <button type="button" class="size-pill ${v.id === activeVariant.id ? "active" : ""} ${vOut ? "out-of-stock" : ""}"
                       data-prod="${p.id}" data-var="${v.id}">
-                      ${escapeHtml(v.size)}
+                      ${escapeHtml(label)}
                     </button>`;
                     }
                   )
@@ -508,6 +509,7 @@
         variant_id: variant.id,
         product_name: product.name,
         size: variant.size,
+        color: variant.color || "",
         price: variant.price,
         quantity: 1,
       });
@@ -551,7 +553,7 @@
         <div class="cart-item">
           <div class="cart-item-info">
             <div class="cart-item-title">${escapeHtml(item.product_name)}</div>
-            <div class="cart-item-meta">Razmer: ${escapeHtml(item.size)} · ${formatUZS(item.price)}</div>
+            <div class="cart-item-meta">Razmer: ${escapeHtml(item.size)}${item.color ? ` · Rang: <strong>${escapeHtml(item.color)}</strong>` : ""} · ${formatUZS(item.price)}</div>
             <div class="cart-item-price">${formatUZS(item.price * item.quantity)}</div>
           </div>
           <div class="qty-control">
@@ -658,7 +660,7 @@
                     onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"
                     style="width:44px;height:44px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid var(--border);cursor:zoom-in;" />
                   <div style="font-size:12px;line-height:1.3;min-width:0;">
-                    <strong>${escapeHtml(it.product_name)}</strong> (${escapeHtml(it.size)}) × ${it.quantity}<br/>
+                    <strong>${escapeHtml(it.product_name)}</strong> (${escapeHtml(it.size)}${it.color ? ` · ${escapeHtml(it.color)}` : ""}) × ${it.quantity}<br/>
                     <span style="color:#34d399;font-weight:700;">${formatUZS(it.subtotal)}</span>
                   </div>
                 </div>`;
@@ -1077,14 +1079,15 @@
     }
   }
 
-  function addVariantRow(size = "", price = "", stock = "") {
+  function addVariantRow(size = "", price = "", stock = "", color = "") {
     const container = document.getElementById("variants-container");
     const row = document.createElement("div");
     row.className = "variant-row";
     const stockVal = stock === null || stock === undefined ? "" : String(stock);
     row.innerHTML = `
-      <input type="text" class="var-size" placeholder="50x90 sm" value="${escapeHtml(size)}" required />
-      <input type="number" class="var-price" placeholder="Narxi" min="1" value="${escapeHtml(price)}" required />
+      <input type="text" class="var-size" placeholder="50x90" value="${escapeHtml(size)}" required />
+      <input type="text" class="var-color" placeholder="Oq" value="${escapeHtml(color || "")}" />
+      <input type="number" class="var-price" placeholder="Narx" min="1" value="${escapeHtml(price)}" required />
       <input type="number" class="var-stock" placeholder="Soni" min="0" value="${escapeHtml(stockVal)}" />
       <button type="button" class="btn btn-danger btn-sm remove-var-btn" aria-label="O‘chirish">✕</button>
     `;
@@ -1092,6 +1095,7 @@
       if (container.children.length > 1) row.remove();
     });
     container.appendChild(row);
+    return row;
   }
 
   function renderProductImagesPreview() {
@@ -1245,7 +1249,7 @@
                   : threshold > 0 && v.stock < threshold
                     ? ` (<span style="color:#fbbf24;font-weight:700;">⚠️ ${v.stock} dona</span>)`
                     : ` (${v.stock} dona)`;
-            return `${escapeHtml(v.size)}: ${formatUZS(v.price)}${st}`;
+            return `${escapeHtml(v.size)}${v.color ? ` (${escapeHtml(v.color)})` : ""}: ${formatUZS(v.price)}${st}`;
           })
           .join(" | ");
         const missingLine = anyOut
@@ -1613,6 +1617,14 @@
 
     // Admin product form (add / edit)
     document.getElementById("add-variant-btn").addEventListener("click", () => addVariantRow());
+    document.getElementById("add-color-btn")?.addEventListener("click", () => {
+      const container = document.getElementById("variants-container");
+      const last = container?.lastElementChild;
+      const prevSize = last?.querySelector(".var-size")?.value?.trim() || "";
+      const prevPrice = last?.querySelector(".var-price")?.value || "";
+      const row = addVariantRow(prevSize, prevPrice, "", "");
+      row.querySelector(".var-color")?.focus();
+    });
     document.getElementById("prod-cancel-edit").addEventListener("click", () => {
       resetProductForm();
       switchTab("adm-products");
@@ -1729,8 +1741,10 @@
       const variants = Array.from(document.querySelectorAll("#variants-container .variant-row"))
         .map((r) => {
           const rawStock = (r.querySelector(".var-stock")?.value || "").trim();
+          const rawColor = (r.querySelector(".var-color")?.value || "").trim();
           return {
             size: r.querySelector(".var-size").value.trim(),
+            color: rawColor || null,
             price: Number(r.querySelector(".var-price").value),
             stock: rawStock === "" ? null : Number(rawStock),
             is_available: true,
@@ -1821,7 +1835,7 @@
 
         const container = document.getElementById("variants-container");
         container.innerHTML = "";
-        (prod.variants || []).forEach((v) => addVariantRow(v.size, v.price, v.stock));
+        (prod.variants || []).forEach((v) => addVariantRow(v.size, v.price, v.stock, v.color || ""));
         if (!container.children.length) addVariantRow();
         switchTab("adm-add");
         return;
@@ -2119,7 +2133,7 @@
       sizesEl.innerHTML = variants
         .map(
           (v) =>
-            `<button type="button" class="size-pill ${activeVar && v.id === activeVar.id ? "active" : ""}" data-pd-var="${v.id}">${escapeHtml(v.size)}</button>`
+            `<button type="button" class="size-pill ${activeVar && v.id === activeVar.id ? "active" : ""}" data-pd-var="${v.id}">${escapeHtml(v.color ? `${v.size} · ${v.color}` : v.size)}</button>`
         )
         .join("");
 

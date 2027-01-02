@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=23" />
+  <link rel="stylesheet" href="/css/styles.css?v=24" />
 </head>
 <body>
   <div id="app">
@@ -238,14 +238,18 @@
           </label>
           <div id="prod-images-preview" class="prod-img-preview-grid hidden"></div>
           <div class="field">
-            <div class="variants-header">
-              <span>Razmer, narx (so‘m) va soni *</span>
-              <button type="button" id="add-variant-btn" class="btn btn-ghost btn-sm">+ Razmer</button>
+            <div class="variants-header" style="flex-wrap:wrap;gap:6px;">
+              <span>Razmer, rang, narx va soni *</span>
+              <div style="display:flex;gap:4px;">
+                <button type="button" id="add-color-btn" class="btn btn-glass btn-sm">🎨 + Rang</button>
+                <button type="button" id="add-variant-btn" class="btn btn-ghost btn-sm">+ Razmer</button>
+              </div>
             </div>
             <div class="variant-labels">
               <span>Razmer</span>
-              <span>Narx (so‘m)</span>
-              <span>Soni (dona)</span>
+              <span>Rangi</span>
+              <span>Narx</span>
+              <span>Soni</span>
               <span></span>
             </div>
             <div id="variants-container" class="variants-list"></div>
@@ -847,6 +851,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=23"></script>
+  <script src="/js/app.js?v=24"></script>
 </body>
 </html>
