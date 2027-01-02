@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=22" />
+  <link rel="stylesheet" href="/css/styles.css?v=23" />
 </head>
 <body>
   <div id="app">
@@ -236,6 +236,7 @@
             <span>Rasmlar (maksimal 5 ta, jpg/png/webp, har biri 5MB gacha)</span>
             <input type="file" id="prod-image" multiple accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
           </label>
+          <div id="prod-images-preview" class="prod-img-preview-grid hidden"></div>
           <div class="field">
             <div class="variants-header">
               <span>Razmer, narx (so‘m) va soni *</span>
@@ -834,6 +835,18 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=22"></script>
+  <!-- DELETE SINGLE PRODUCT IMAGE CONFIRMATION (Ha / Yo'q) -->
+  <div id="delete-image-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="di-title">
+    <div class="modal-content">
+      <h2 id="di-title" style="font-size:16px;margin-bottom:8px;">🗑 Rasmni o‘chirish</h2>
+      <p style="font-size:14px;line-height:1.45;margin:0 0 14px;">Bu rasmni o‘chirasizmi?</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button type="button" id="di-no-btn" class="btn btn-ghost">Yo‘q</button>
+        <button type="button" id="di-yes-btn" class="btn btn-danger">Ha</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=23"></script>
 </body>
 </html>

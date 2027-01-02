@@ -29,6 +29,8 @@
     adminCustomersCache: [],
     adminProdSearch: "",
     adminProdCategory: "all",
+    existingEditImages: [],
+    selectedNewFiles: [],
     paymentInfo: { card_number: "8600 0000 0000 0000", card_holder: "Sochiqchi Urgut" },
     location: null,
   };
@@ -1092,6 +1094,51 @@
     container.appendChild(row);
   }
 
+  function renderProductImagesPreview() {
+    const grid = document.getElementById("prod-images-preview");
+    if (!grid) return;
+    const existing = state.existingEditImages || [];
+    const newFiles = state.selectedNewFiles || [];
+    if (!existing.length && !newFiles.length) {
+      grid.innerHTML = "";
+      grid.classList.add("hidden");
+      return;
+    }
+    grid.classList.remove("hidden");
+    const existingHtml = existing
+      .map(
+        (url, idx) => `
+        <div class="prod-img-thumb">
+          <img src="${escapeHtml(url)}" alt="Rasm ${idx + 1}"
+            onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'" data-zoom-img="${escapeHtml(url)}" />
+          <button type="button" class="prod-img-del-btn" data-del-existing-img="${escapeHtml(url)}" title="O‘chirish" aria-label="O‘chirish">🗑</button>
+        </div>`
+      )
+      .join("");
+    const newHtml = newFiles
+      .map(
+        (entry, idx) => `
+        <div class="prod-img-thumb">
+          <img src="${escapeHtml(entry.previewUrl)}" alt="Yangi rasm ${idx + 1}" data-zoom-img="${escapeHtml(entry.previewUrl)}" />
+          <span class="prod-img-tag">Yangi</span>
+          <button type="button" class="prod-img-del-btn" data-del-new-img="${idx}" title="O‘chirish" aria-label="O‘chirish">🗑</button>
+        </div>`
+      )
+      .join("");
+    grid.innerHTML = existingHtml + newHtml;
+  }
+
+  function clearSelectedNewFiles() {
+    (state.selectedNewFiles || []).forEach((entry) => {
+      try {
+        URL.revokeObjectURL(entry.previewUrl);
+      } catch {
+        // ignore
+      }
+    });
+    state.selectedNewFiles = [];
+  }
+
   function resetProductForm() {
     document.getElementById("prod-edit-id").value = "";
     document.getElementById("product-form-title").textContent = "Yangi mahsulot qo‘shish";
@@ -1099,6 +1146,9 @@
     document.getElementById("prod-category").value = "Sochiqlar";
     document.getElementById("prod-desc").value = "";
     document.getElementById("prod-image").value = "";
+    state.existingEditImages = [];
+    clearSelectedNewFiles();
+    renderProductImagesPreview();
     const lowEl = document.getElementById("prod-low-stock");
     if (lowEl) lowEl.value = "";
     document.getElementById("prod-cancel-edit").classList.add("hidden");
@@ -1568,6 +1618,91 @@
       switchTab("adm-products");
     });
 
+    // Live thumbnail preview when selecting product images (Add & Edit)
+    document.getElementById("prod-image")?.addEventListener("change", (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const existingCount = (state.existingEditImages || []).length;
+      const currentNewCount = (state.selectedNewFiles || []).length;
+      const slots = Math.max(0, 5 - existingCount - currentNewCount);
+      if (slots <= 0) {
+        showToast("Maksimal 5 ta rasm bo‘lishi mumkin! Avval biror rasmni o‘chiring.");
+        e.target.value = "";
+        return;
+      }
+      files.slice(0, slots).forEach((file) => {
+        state.selectedNewFiles.push({ file, previewUrl: URL.createObjectURL(file) });
+      });
+      if (files.length > slots) {
+        showToast(`Faqat ${slots} ta rasm qo‘shildi (maksimal 5 ta).`);
+      }
+      e.target.value = "";
+      renderProductImagesPreview();
+    });
+
+    // Single product image delete modal (trash icon -> Ha / Yo'q)
+    let pendingDeleteImage = null; // { type: 'existing'|'new', url?: string, index?: number }
+    const closeDelImgModal = () => {
+      pendingDeleteImage = null;
+      document.getElementById("delete-image-modal")?.classList.add("hidden");
+    };
+    document.getElementById("di-no-btn")?.addEventListener("click", closeDelImgModal);
+    document.getElementById("prod-images-preview")?.addEventListener("click", (e) => {
+      const exBtn = e.target.closest("[data-del-existing-img]");
+      if (exBtn) {
+        e.stopPropagation();
+        pendingDeleteImage = { type: "existing", url: exBtn.dataset.delExistingImg };
+        document.getElementById("delete-image-modal")?.classList.remove("hidden");
+        return;
+      }
+      const newBtn = e.target.closest("[data-del-new-img]");
+      if (newBtn) {
+        e.stopPropagation();
+        pendingDeleteImage = { type: "new", index: Number(newBtn.dataset.delNewImg) };
+        document.getElementById("delete-image-modal")?.classList.remove("hidden");
+      }
+    });
+    document.getElementById("di-yes-btn")?.addEventListener("click", async () => {
+      if (!pendingDeleteImage) return;
+      const target = pendingDeleteImage;
+      const yesBtn = document.getElementById("di-yes-btn");
+      if (target.type === "new") {
+        const entry = state.selectedNewFiles[target.index];
+        if (entry) {
+          try { URL.revokeObjectURL(entry.previewUrl); } catch { /* ignore */ }
+          state.selectedNewFiles.splice(target.index, 1);
+        }
+        closeDelImgModal();
+        renderProductImagesPreview();
+        showToast("Rasm olib tashlandi.");
+        return;
+      }
+      const editId = document.getElementById("prod-edit-id").value;
+      if (!editId) {
+        closeDelImgModal();
+        return;
+      }
+      if (yesBtn) yesBtn.disabled = true;
+      try {
+        const updated = await apiFetch(`/api/admin/products/${editId}/images/delete`, {
+          method: "POST",
+          body: JSON.stringify({ image_url: target.url }),
+        });
+        state.existingEditImages = (updated.images && updated.images.length)
+          ? updated.images
+          : (updated.image_url ? [updated.image_url] : []);
+        const idx = state.adminProducts.findIndex((p) => p.id === updated.id);
+        if (idx >= 0) state.adminProducts[idx] = updated;
+        closeDelImgModal();
+        renderProductImagesPreview();
+        showToast("🗑 Rasm o‘chirildi!");
+      } catch (err) {
+        showToast(err.message || "Rasmni o‘chirib bo‘lmadi.");
+      } finally {
+        if (yesBtn) yesBtn.disabled = false;
+      }
+    });
+
     document.getElementById("admin-product-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const submitBtn = document.getElementById("prod-submit-btn");
@@ -1608,20 +1743,14 @@
         return;
       }
 
-      const imgInput = document.getElementById("prod-image");
-      if (imgInput.files && imgInput.files.length > 5) {
-        showFormErr("Maksimal 5 ta rasm tanlash mumkin!");
-        return;
-      }
-
       const fd = new FormData();
       fd.append("name", nameVal);
       fd.append("category", document.getElementById("prod-category").value.trim() || "Sochiqlar");
       fd.append("description", document.getElementById("prod-desc").value.trim());
       fd.append("low_stock_threshold", (document.getElementById("prod-low-stock")?.value || "").trim());
       fd.append("variants", JSON.stringify(variants));
-      if (imgInput.files && imgInput.files.length) {
-        Array.from(imgInput.files).slice(0, 5).forEach((f) => fd.append("images", f));
+      if (state.selectedNewFiles && state.selectedNewFiles.length) {
+        state.selectedNewFiles.slice(0, 5).forEach((entry) => fd.append("images", entry.file));
       }
 
       if (submitBtn) {
@@ -1683,6 +1812,11 @@
         const lowEl = document.getElementById("prod-low-stock");
         if (lowEl) lowEl.value = prod.low_stock_threshold === null || prod.low_stock_threshold === undefined ? "" : String(prod.low_stock_threshold);
         document.getElementById("prod-image").value = "";
+        state.existingEditImages = (prod.images && prod.images.length)
+          ? [...prod.images]
+          : (prod.image_url ? [prod.image_url] : []);
+        clearSelectedNewFiles();
+        renderProductImagesPreview();
         document.getElementById("prod-cancel-edit").classList.remove("hidden");
 
         const container = document.getElementById("variants-container");

@@ -525,18 +525,22 @@ async def admin_update_product(
         )
 
     if all_files:
-        old_urls = [r.image_url for r in product.image_rows]
-        if product.image_url and product.image_url not in old_urls:
-            old_urls.append(product.image_url)
-        product.image_rows.clear()
-        saved_urls: List[str] = []
-        for idx, f in enumerate(all_files[:5]):
+        existing_rows = sorted(product.image_rows, key=lambda x: x.sort_order)
+        existing_count = len(existing_rows)
+        if existing_count == 0 and product.image_url:
+            product.image_rows.append(ProductImage(image_url=product.image_url, sort_order=0))
+            existing_count = 1
+        remaining_slots = max(0, 5 - existing_count)
+        if remaining_slots == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bitta mahsulot uchun maksimal 5 ta rasm bo'lishi mumkin. Avval biror rasmni o'chiring.",
+            )
+        for offset, f in enumerate(all_files[:remaining_slots]):
             url = await save_product_image(f, settings)
-            saved_urls.append(url)
-            product.image_rows.append(ProductImage(image_url=url, sort_order=idx))
-        product.image_url = saved_urls[0] if saved_urls else None
-        for old in old_urls:
-            remove_uploaded_image(old, settings)
+            product.image_rows.append(ProductImage(image_url=url, sort_order=existing_count + offset))
+        if not product.image_url and product.image_rows:
+            product.image_url = product.image_rows[0].image_url
 
     if variants is not None:
         parsed_variants = _parse_variants(variants)
@@ -547,6 +551,53 @@ async def admin_update_product(
     db.commit()
     db.refresh(product)
     background_tasks.add_task(update_product_channel_posts, product.id)
+    return db.scalar(
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .where(Product.id == product.id)
+    )
+
+
+class DeleteProductImageIn(BaseModel):
+    image_url: str = Field(..., min_length=1, max_length=400)
+
+
+@router.post("/products/{product_id}/images/delete", response_model=ProductOut)
+def admin_delete_product_image(
+    product_id: int,
+    payload: DeleteProductImageIn,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Product:
+    target_url = payload.image_url.strip()
+    product = db.scalar(
+        select(Product)
+        .options(selectinload(Product.variants), selectinload(Product.image_rows))
+        .where(Product.id == product_id)
+    )
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mahsulot topilmadi.")
+
+    removed = False
+    for row in list(product.image_rows):
+        if row.image_url == target_url:
+            product.image_rows.remove(row)
+            removed = True
+    if product.image_url == target_url:
+        remaining = [r.image_url for r in sorted(product.image_rows, key=lambda x: x.sort_order) if r.image_url]
+        product.image_url = remaining[0] if remaining else None
+        removed = True
+
+    if not removed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rasm topilmadi.")
+
+    # Re-index sort_order cleanly
+    for idx, row in enumerate(sorted(product.image_rows, key=lambda x: x.sort_order)):
+        row.sort_order = idx
+
+    db.commit()
+    remove_uploaded_image(target_url, settings)
     return db.scalar(
         select(Product)
         .options(selectinload(Product.variants), selectinload(Product.image_rows))
