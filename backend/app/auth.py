@@ -49,6 +49,18 @@ def verify_signed_token(token: str, settings: Settings) -> Optional[Dict[str, An
     return data
 
 
+def make_receipt_sig(order_id: int, settings: Settings) -> str:
+    msg = f"receipt:{int(order_id)}".encode("utf-8")
+    return hmac.new(_signing_secret(settings), msg, hashlib.sha256).hexdigest()[:24]
+
+
+def verify_receipt_sig(order_id: int, sig: str, settings: Settings) -> bool:
+    if not sig:
+        return False
+    expected = make_receipt_sig(order_id, settings)
+    return hmac.compare_digest(sig.strip(), expected)
+
+
 import logging
 
 logger = logging.getLogger(__name__)

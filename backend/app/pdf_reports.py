@@ -496,18 +496,14 @@ def generate_order_receipt_pdf(order: Order) -> bytes:
     story.append(total_tbl)
     story.append(Spacer(1, 10))
 
-    # Build QR code with order summary & map link (if available)
-    qr_lines = [
-        f"Sochiqchi Urgut | Chek #{order.id}",
-        f"Mijoz: {_clean(order.customer_name)}",
-        f"Tel: {_clean(order.customer_phone)}",
-        f"Jami: {_uzs(order.total_amount)}",
-    ]
-    if order.latitude is not None and order.longitude is not None:
-        qr_lines.append(f"Xarita: https://maps.google.com/?q={order.latitude},{order.longitude}")
-    else:
-        qr_lines.append("https://t.me/Sochiqchiurgutbot")
-    qr_data = "\n".join(qr_lines)
+    # Build QR code pointing to the exact signed receipt page (opens directly in any phone browser!)
+    from app.auth import make_receipt_sig
+    from app.config import get_settings
+
+    settings = get_settings()
+    base_url = (settings.webapp_url or "https://sohiqchiurgut.onrender.com").rstrip("/")
+    sig = make_receipt_sig(order.id, settings)
+    qr_data = f"{base_url}/receipt/{order.id}?sig={sig}"
 
     qr_widget = qr.QrCodeWidget(qr_data)
     bounds = qr_widget.getBounds()
@@ -518,7 +514,7 @@ def generate_order_receipt_pdf(order: Order) -> bytes:
     d.add(qr_widget)
 
     qr_note = Paragraph(
-        "<b>QR kod</b><br/>Dastavchik buyurtmani tekshirish yoki mijoz lokatsiyasini ochish uchun skanerlashi mumkin.<br/><br/>"
+        "<b>QR kod</b><br/>Skaner qilganda ushbu chekning to‘liq elektron ko‘rinishi va lokatsiya ochiladi.<br/><br/>"
         "<i>Sochiqchi Urgut — xaridingiz uchun rahmat!</i>",
         cell,
     )
@@ -538,3 +534,18 @@ def generate_order_receipt_pdf(order: Order) -> bytes:
     doc.build(story)
     buf.seek(0)
     return buf.getvalue()
+
+
+def generate_qr_svg(data: str, size_px: int = 180) -> bytes:
+    """Render a crisp QR code as SVG bytes using reportlab (zero extra dependencies)."""
+    from reportlab.graphics import renderSVG
+    from reportlab.graphics.barcode import qr
+    from reportlab.graphics.shapes import Drawing
+
+    qr_widget = qr.QrCodeWidget(data)
+    bounds = qr_widget.getBounds()
+    w = bounds[2] - bounds[0]
+    h = bounds[3] - bounds[1]
+    d = Drawing(size_px, size_px, transform=[size_px / w, 0, 0, size_px / h, 0, 0])
+    d.add(qr_widget)
+    return renderSVG.drawToString(d).encode("utf-8")

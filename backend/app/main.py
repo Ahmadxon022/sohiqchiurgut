@@ -277,6 +277,149 @@ def create_app() -> FastAPI:
                 )
         raise HTTPException(status_code=404, detail="Rasm topilmadi.")
 
+    # Public HMAC-signed receipt page (exact view opened when scanning the QR code!)
+    @app.get("/receipt/{order_id}/qr.svg")
+    def public_receipt_qr(order_id: int, sig: str = ""):
+        from fastapi import HTTPException
+        from fastapi.responses import Response
+        from app.auth import verify_receipt_sig
+        from app.pdf_reports import generate_qr_svg
+
+        if not verify_receipt_sig(order_id, sig, settings):
+            raise HTTPException(status_code=403, detail="Noto'g'ri chek havolasi.")
+        base_url = (settings.webapp_url or "https://sohiqchiurgut.onrender.com").rstrip("/")
+        svg = generate_qr_svg(f"{base_url}/receipt/{order_id}?sig={sig}", size_px=180)
+        return Response(content=svg, media_type="image/svg+xml")
+
+    @app.get("/receipt/{order_id}/pdf")
+    def public_receipt_pdf(order_id: int, sig: str = ""):
+        from fastapi import HTTPException
+        from fastapi.responses import Response
+        from sqlalchemy import select
+        from sqlalchemy.orm import selectinload
+        from app.auth import verify_receipt_sig
+        from app.models import Order
+        from app.pdf_reports import generate_order_receipt_pdf
+
+        if not verify_receipt_sig(order_id, sig, settings):
+            raise HTTPException(status_code=403, detail="Noto'g'ri chek havolasi.")
+        with SessionLocal() as db:
+            order = db.scalar(
+                select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+            )
+            if order is None:
+                raise HTTPException(status_code=404, detail="Buyurtma topilmadi.")
+            pdf_bytes = generate_order_receipt_pdf(order)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="Sochiqchi_chek_{order_id}.pdf"'},
+        )
+
+    @app.get("/receipt/{order_id}")
+    def public_receipt_html(order_id: int, sig: str = ""):
+        import html as _h
+        from datetime import timedelta, timezone
+        from fastapi import HTTPException
+        from fastapi.responses import HTMLResponse
+        from sqlalchemy import select
+        from sqlalchemy.orm import selectinload
+        from app.auth import verify_receipt_sig
+        from app.models import Order
+
+        if not verify_receipt_sig(order_id, sig, settings):
+            raise HTTPException(status_code=403, detail="Noto'g'ri chek havolasi.")
+        with SessionLocal() as db:
+            order = db.scalar(
+                select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+            )
+            if order is None:
+                raise HTTPException(status_code=404, detail="Buyurtma topilmadi.")
+
+            tz5 = timezone(timedelta(hours=5))
+            dt_str = "-"
+            if order.created_at:
+                dt = order.created_at if order.created_at.tzinfo else order.created_at.replace(tzinfo=timezone.utc)
+                dt_str = dt.astimezone(tz5).strftime("%Y-%m-%d %H:%M")
+
+            pay_map = {"naqd": "💵 Naqd (yetkazib berishda)", "karta": "💳 Karta", "demo_card": "💳 Karta"}
+            pay_txt = pay_map.get((order.payment_method or "").lower(), order.payment_method or "-")
+            fmt = lambda n: f"{int(n or 0):,}".replace(",", " ") + " so‘m"
+
+            items_html = "".join(
+                f"<tr><td>{_h.escape(it.product_name)}<br/><small>{_h.escape(it.size)}</small></td>"
+                f"<td style='text-align:center;'>{it.quantity}</td>"
+                f"<td style='text-align:right;'>{fmt(it.unit_price)}</td>"
+                f"<td style='text-align:right;font-weight:700;'>{fmt(it.subtotal)}</td></tr>"
+                for it in (order.items or [])
+            )
+            map_block = (
+                f"<a class='btn btn-sec' href='https://maps.google.com/?q={order.latitude},{order.longitude}' target='_blank' rel='noopener'>🗺 Xaritada ochish</a>"
+                if order.latitude is not None and order.longitude is not None
+                else ""
+            )
+            note_row = f"<div><strong>Izoh:</strong> {_h.escape(order.note)}</div>" if order.note else ""
+            adm_note_row = f"<div><strong>Admin/kuryer:</strong> {_h.escape(order.admin_note)}</div>" if order.admin_note else ""
+
+            page = f"""<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Sochiqchi Urgut — Chek #{order.id}</title>
+<style>
+  body{{margin:0;padding:16px;background:#0b1218;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}}
+  .receipt{{max-width:440px;margin:0 auto;background:#fff;border-radius:16px;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,0.4);}}
+  .brand{{text-align:center;border-bottom:2px dashed #cbd5e1;padding-bottom:12px;margin-bottom:12px;}}
+  .brand h1{{margin:0;color:#0f766e;font-size:22px;}}
+  .brand p{{margin:4px 0 0;color:#475569;font-size:12px;font-weight:600;}}
+  .meta{{font-size:13px;line-height:1.55;margin-bottom:12px;background:#f8fafc;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;}}
+  table{{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px;}}
+  th{{background:#0f766e;color:#fff;padding:7px 6px;text-align:left;}}
+  td{{padding:7px 6px;border-bottom:1px solid #e2e8f0;vertical-align:top;}}
+  td small{{color:#64748b;}}
+  .total{{display:flex;justify-content:space-between;align-items:center;background:#e6f4f2;border:1.5px solid #0f766e;border-radius:10px;padding:10px 12px;font-size:16px;font-weight:800;color:#0f766e;margin-bottom:14px;}}
+  .qr-box{{display:flex;align-items:center;gap:12px;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:14px;}}
+  .qr-box img{{width:104px;height:104px;flex-shrink:0;}}
+  .qr-box p{{margin:0;font-size:12px;color:#475569;line-height:1.4;}}
+  .actions{{display:flex;gap:8px;flex-wrap:wrap;}}
+  .btn{{flex:1;text-align:center;text-decoration:none;border:none;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:700;cursor:pointer;background:#0f766e;color:#fff;}}
+  .btn-sec{{background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1;}}
+  @media print{{body{{background:#fff;padding:0;}}.receipt{{box-shadow:none;}}.actions{{display:none;}}}}
+</style>
+</head>
+<body>
+  <div class="receipt">
+    <div class="brand">
+      <h1>Sochiqchi Urgut</h1>
+      <p>BUYURTMA CHEKI #{order.id} &middot; {_h.escape(dt_str)} (Toshkent)</p>
+    </div>
+    <div class="meta">
+      <div><strong>Mijoz:</strong> {_h.escape(order.customer_name)}</div>
+      <div><strong>Telefon:</strong> {_h.escape(order.customer_phone)}</div>
+      <div><strong>Manzil:</strong> {_h.escape(order.delivery_address or "-")}</div>
+      <div><strong>To‘lov:</strong> {_h.escape(pay_txt)}</div>
+      {note_row}{adm_note_row}
+    </div>
+    <table>
+      <thead><tr><th>Mahsulot</th><th style="text-align:center;">Soni</th><th style="text-align:right;">Narxi</th><th style="text-align:right;">Jami</th></tr></thead>
+      <tbody>{items_html}</tbody>
+    </table>
+    <div class="total"><span>JAMI:</span><span>{fmt(order.total_amount)}</span></div>
+    <div class="qr-box">
+      <img src="/receipt/{order.id}/qr.svg?sig={_h.escape(sig)}" alt="QR kod"/>
+      <p><strong>QR kod</strong><br/>Dastavchik buyurtmani tekshirish yoki lokatsiyani ochish uchun skanerlashi mumkin.<br/><em>Xaridingiz uchun rahmat!</em></p>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="window.print()">🖨 Chop etish</button>
+      <a class="btn btn-sec" href="/receipt/{order.id}/pdf?sig={_h.escape(sig)}">📄 PDF yuklash</a>
+      {map_block}
+    </div>
+  </div>
+</body>
+</html>"""
+        return HTMLResponse(content=page)
+
     # Serve Mini App static assets
     webapp_path = settings.webapp_path
     if (webapp_path / "css").exists():

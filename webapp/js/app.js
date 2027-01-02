@@ -672,7 +672,7 @@
           ${
             isAdmin
               ? `<div class="order-actions">
-                  <button type="button" class="btn btn-primary btn-sm" data-receipt-pdf="${o.id}">🧾 Chek PDF</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-view-receipt="${o.id}">🧾 Chekni ko‘rish</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-edit-order="${o.id}">✏️ Tahrirlash</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-note-order="${o.id}">📝 Izoh</button>
                   ${o.status !== "accepted" && o.status !== "completed" ? `<button type="button" class="btn btn-primary btn-sm" data-order-status="accepted" data-order-id="${o.id}">Qabul qilish</button>` : ""}
@@ -680,7 +680,7 @@
                   ${o.status !== "rejected" && o.status !== "completed" ? `<button type="button" class="btn btn-danger btn-sm" data-order-status="rejected" data-order-id="${o.id}">Rad etish</button>` : ""}
                 </div>`
               : `<div class="order-actions">
-                  <button type="button" class="btn btn-primary btn-sm" data-receipt-pdf="${o.id}">🧾 Chek PDF</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-view-receipt="${o.id}">🧾 Chekni ko‘rish</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-reorder-id="${o.id}">🔄 Qayta buyurtma</button>
                 </div>`
           }
@@ -1505,10 +1505,50 @@
     });
 
     // Admin orders filter & status actions
+    let pendingCompleteOrderId = null;
+    const closeCompleteModal = () => {
+      pendingCompleteOrderId = null;
+      document.getElementById("complete-confirm-modal")?.classList.add("hidden");
+    };
+    const finishCompleteOrder = async (openReceipt) => {
+      if (!pendingCompleteOrderId) return;
+      const oid = pendingCompleteOrderId;
+      const yesBtn = document.getElementById("cc-yes-btn");
+      const noBtn = document.getElementById("cc-no-btn");
+      if (yesBtn) yesBtn.disabled = true;
+      if (noBtn) noBtn.disabled = true;
+      try {
+        await apiFetch(`/api/admin/orders/${oid}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "completed" }),
+        });
+        closeCompleteModal();
+        showToast(`✅ Buyurtma #${oid} yakunlandi!`);
+        await loadAdminOrders();
+        if (openReceipt) {
+          openReceiptPreview(oid);
+        }
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (yesBtn) yesBtn.disabled = false;
+        if (noBtn) noBtn.disabled = false;
+      }
+    };
+    document.getElementById("cc-yes-btn")?.addEventListener("click", () => finishCompleteOrder(true));
+    document.getElementById("cc-no-btn")?.addEventListener("click", () => finishCompleteOrder(false));
+
     document.getElementById("admin-order-filter").addEventListener("change", loadAdminOrders);
     document.getElementById("admin-orders-list").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-order-status]");
       if (!btn) return;
+      if (btn.dataset.orderStatus === "completed") {
+        pendingCompleteOrderId = Number(btn.dataset.orderId);
+        document.getElementById("cc-text").innerHTML =
+          `Buyurtma <strong>#${pendingCompleteOrderId}</strong> yakunlanadi. <strong>Chekni chiqarasizmi?</strong>`;
+        document.getElementById("complete-confirm-modal")?.classList.remove("hidden");
+        return;
+      }
       try {
         await apiFetch(`/api/admin/orders/${btn.dataset.orderId}/status`, {
           method: "PATCH",
@@ -2218,13 +2258,50 @@
       downloadPdf("/api/admin/reports/full-pdf", "sochiqchi_toliq_malumotlar.pdf", e.currentTarget);
     });
 
-    // Download QR-coded delivery receipt PDF for any order (Admin & Customer)
+    // Inline Receipt Preview Modal (exact view opened by scanning the QR code!)
+    let currentReceiptMeta = null;
+    async function openReceiptPreview(orderId) {
+      const modal = document.getElementById("receipt-preview-modal");
+      const iframe = document.getElementById("rp-iframe");
+      const titleEl = document.getElementById("rp-title");
+      if (!modal || !iframe) return;
+      if (titleEl) titleEl.textContent = `🧾 Buyurtma cheki #${orderId}`;
+      iframe.src = "about:blank";
+      modal.classList.remove("hidden");
+      try {
+        const res = await apiFetch(`/api/orders/${orderId}/receipt-link`);
+        currentReceiptMeta = res;
+        iframe.src = res.url;
+      } catch (err) {
+        modal.classList.add("hidden");
+        showToast(err.message || "Chekni ochib bo‘lmadi.");
+      }
+    }
+
+    document.getElementById("close-rp-btn")?.addEventListener("click", () => {
+      const iframe = document.getElementById("rp-iframe");
+      if (iframe) iframe.src = "about:blank";
+      document.getElementById("receipt-preview-modal")?.classList.add("hidden");
+    });
+    document.getElementById("rp-download-pdf-btn")?.addEventListener("click", (e) => {
+      if (!currentReceiptMeta) return;
+      downloadPdf(
+        currentReceiptMeta.pdf_url,
+        `Sochiqchi_chek_${currentReceiptMeta.order_id}.pdf`,
+        e.currentTarget
+      );
+    });
+    document.getElementById("rp-open-tab-btn")?.addEventListener("click", () => {
+      if (!currentReceiptMeta) return;
+      window.open(currentReceiptMeta.url, "_blank", "noopener");
+    });
+
     document.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-receipt-pdf]");
+      const btn = e.target.closest("[data-view-receipt]");
       if (!btn) return;
-      const oid = Number(btn.dataset.receiptPdf);
+      const oid = Number(btn.dataset.viewReceipt);
       if (!oid) return;
-      downloadPdf(`/api/orders/${oid}/receipt-pdf`, `Sochiqchi_chek_${oid}.pdf`, btn);
+      openReceiptPreview(oid);
     });
 
     // Broadcast message to ALL customers modal

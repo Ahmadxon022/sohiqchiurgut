@@ -96,6 +96,30 @@ def download_order_receipt_pdf(
     )
 
 
+@router.get("/{order_id}/receipt-link")
+def get_order_receipt_link(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    from app.auth import is_whitelisted_admin, make_receipt_sig
+
+    order = db.scalar(select(Order).where(Order.id == order_id))
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Buyurtma topilmadi.")
+    is_adm = is_whitelisted_admin(current_user.telegram_id, current_user.username, settings)
+    if order.user_id != current_user.id and not is_adm:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ruxsat yo'q.")
+    sig = make_receipt_sig(order.id, settings)
+    return {
+        "order_id": order.id,
+        "url": f"/receipt/{order.id}?sig={sig}",
+        "qr_svg_url": f"/receipt/{order.id}/qr.svg?sig={sig}",
+        "pdf_url": f"/receipt/{order.id}/pdf?sig={sig}",
+    }
+
+
 @router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 def create_order(
     payload: OrderCreateIn,
