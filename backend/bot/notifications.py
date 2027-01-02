@@ -215,7 +215,7 @@ async def broadcast_new_product_to_channels(product_data: Dict[str, Any]) -> Non
 
         # Resolve image bytes (disk first, then PostgreSQL StoredFile)
         media_items: list[tuple[str, bytes]] = []
-        for url in (product_data.get("images") or [])[:5]:
+        for url in (product_data.get("images") or [])[:10]:
             if not url or not url.startswith("/uploads/"):
                 continue
             fname = Path(url).name

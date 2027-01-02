@@ -425,14 +425,14 @@ async def admin_create_product(
     all_files = [f for f in images if f and f.filename]
     if image is not None and image.filename and not all_files:
         all_files = [image]
-    if len(all_files) > 5:
+    if len(all_files) > 10:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bitta mahsulot uchun maksimal 5 ta rasm yuklash mumkin.",
+            detail="Bitta mahsulot uchun maksimal 10 ta rasm yuklash mumkin.",
         )
 
     saved_urls: List[str] = []
-    for f in all_files[:5]:
+    for f in all_files[:10]:
         saved_urls.append(await save_product_image(f, settings))
 
     product = Product(
@@ -521,10 +521,10 @@ async def admin_update_product(
     all_files = [f for f in images if f and f.filename]
     if image is not None and image.filename and not all_files:
         all_files = [image]
-    if len(all_files) > 5:
+    if len(all_files) > 10:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bitta mahsulot uchun maksimal 5 ta rasm yuklash mumkin.",
+            detail="Bitta mahsulot uchun maksimal 10 ta rasm yuklash mumkin.",
         )
 
     if all_files:
@@ -533,11 +533,11 @@ async def admin_update_product(
         if existing_count == 0 and product.image_url:
             product.image_rows.append(ProductImage(image_url=product.image_url, sort_order=0))
             existing_count = 1
-        remaining_slots = max(0, 5 - existing_count)
+        remaining_slots = max(0, 10 - existing_count)
         if remaining_slots == 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Bitta mahsulot uchun maksimal 5 ta rasm bo'lishi mumkin. Avval biror rasmni o'chiring.",
+                detail="Bitta mahsulot uchun maksimal 10 ta rasm bo'lishi mumkin. Avval biror rasmni o'chiring.",
             )
         for offset, f in enumerate(all_files[:remaining_slots]):
             url = await save_product_image(f, settings)

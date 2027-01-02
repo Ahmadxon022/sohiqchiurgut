@@ -451,10 +451,11 @@
                     (v) => {
                       const vOut = v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0;
                       const label = v.color ? `${v.size} · ${v.color}` : v.size;
+                      const dot = v.color ? renderColorDot(v.color) : "";
                       return `
                     <button type="button" class="size-pill ${v.id === activeVariant.id ? "active" : ""} ${vOut ? "out-of-stock" : ""}"
                       data-prod="${p.id}" data-var="${v.id}">
-                      ${escapeHtml(label)}
+                      ${dot}<span>${escapeHtml(label)}</span>
                     </button>`;
                     }
                   )
@@ -1079,6 +1080,102 @@
     }
   }
 
+  const COLOR_PRESETS = [
+    { name: "Oq", hex: "#FFFFFF", darkCheck: true },
+    { name: "Qora", hex: "#111827" },
+    { name: "Kulrang", hex: "#6B7280" },
+    { name: "Krem", hex: "#F5E6CA", darkCheck: true },
+    { name: "Bej", hex: "#D6B89C", darkCheck: true },
+    { name: "Jigarrang", hex: "#7C4A2D" },
+    { name: "Qizil", hex: "#DC2626" },
+    { name: "Bordo", hex: "#7F1D1D" },
+    { name: "Pushti", hex: "#EC4899" },
+    { name: "Sariq", hex: "#EAB308", darkCheck: true },
+    { name: "Zarg‘aldoq", hex: "#F97316" },
+    { name: "Yashil", hex: "#16A34A" },
+    { name: "Zaytun", hex: "#4D7C0F" },
+    { name: "Feruza", hex: "#14B8A6" },
+    { name: "Havorang", hex: "#38BDF8", darkCheck: true },
+    { name: "Ko‘k", hex: "#2563EB" },
+    { name: "To‘q ko‘k", hex: "#1E3A8A" },
+    { name: "Binafsha", hex: "#9333EA" },
+  ];
+
+  function normalizeColorKey(s) {
+    return String(s || "").trim().toLowerCase().replace(/[‘’'`ʻʼ]/g, "");
+  }
+
+  function getColorHex(name) {
+    const key = normalizeColorKey(name);
+    if (!key) return null;
+    const found = COLOR_PRESETS.find((c) => normalizeColorKey(c.name) === key);
+    if (found) return found.hex;
+    if (key.includes("kok") && key.includes("toq")) return "#1E3A8A";
+    if (key.includes("kok")) return "#2563EB";
+    if (key.includes("oq")) return "#FFFFFF";
+    if (key.includes("qora")) return "#111827";
+    if (key.includes("qizil")) return "#DC2626";
+    if (key.includes("yashil")) return "#16A34A";
+    if (key.includes("sariq")) return "#EAB308";
+    if (key.includes("pushti")) return "#EC4899";
+    if (key.includes("kulrang") || key.includes("seriy")) return "#6B7280";
+    if (key.includes("jigarrang")) return "#7C4A2D";
+    if (key.includes("bej")) return "#D6B89C";
+    if (key.includes("krem")) return "#F5E6CA";
+    if (key.includes("binafsha")) return "#9333EA";
+    if (key.includes("feruza") || key.includes("biryuza")) return "#14B8A6";
+    if (key.includes("havorang")) return "#38BDF8";
+    if (key.includes("bordo")) return "#7F1D1D";
+    return "#94A3B8";
+  }
+
+  function renderColorDot(name) {
+    const hex = getColorHex(name);
+    if (!hex) return "";
+    return `<span class="color-dot" style="background:${hex};"></span>`;
+  }
+
+  let activeColorRow = null;
+
+  function setVariantRowColor(row, color) {
+    if (!row) return;
+    const val = String(color || "").trim();
+    const hidden = row.querySelector(".var-color");
+    if (hidden) hidden.value = val;
+    const btn = row.querySelector(".color-pick-btn");
+    if (btn) {
+      if (val) {
+        btn.innerHTML = `${renderColorDot(val)}<span class="cpb-label">${escapeHtml(val)}</span>`;
+      } else {
+        btn.innerHTML = `<span>🎨</span><span class="cpb-label" style="opacity:0.65;">Rang</span>`;
+      }
+    }
+  }
+
+  function openColorPicker(row) {
+    activeColorRow = row;
+    const modal = document.getElementById("color-picker-modal");
+    const grid = document.getElementById("cp-grid");
+    const customInput = document.getElementById("cp-custom-input");
+    if (!modal || !grid) return;
+    const current = (row?.querySelector(".var-color")?.value || "").trim();
+    const currentKey = normalizeColorKey(current);
+    grid.innerHTML = COLOR_PRESETS.map((c) => {
+      const selected = currentKey && normalizeColorKey(c.name) === currentKey;
+      const checkColor = c.darkCheck ? "#0F172A" : "#FFFFFF";
+      return `
+        <button type="button" class="color-swatch-item ${selected ? "selected" : ""}" data-cp-color="${escapeHtml(c.name)}">
+          <span class="color-swatch-circle" style="background:${c.hex};color:${checkColor};">${selected ? "✓" : ""}</span>
+          <span>${escapeHtml(c.name)}</span>
+        </button>`;
+    }).join("");
+    if (customInput) {
+      const isPreset = COLOR_PRESETS.some((c) => normalizeColorKey(c.name) === currentKey);
+      customInput.value = isPreset ? "" : current;
+    }
+    modal.classList.remove("hidden");
+  }
+
   function addVariantRow(size = "", price = "", stock = "", color = "") {
     const container = document.getElementById("variants-container");
     const row = document.createElement("div");
@@ -1086,11 +1183,16 @@
     const stockVal = stock === null || stock === undefined ? "" : String(stock);
     row.innerHTML = `
       <input type="text" class="var-size" placeholder="50x90" value="${escapeHtml(size)}" required />
-      <input type="text" class="var-color" placeholder="Oq" value="${escapeHtml(color || "")}" />
+      <div style="min-width:0;">
+        <input type="hidden" class="var-color" value="${escapeHtml(color || "")}" />
+        <button type="button" class="color-pick-btn" title="Rangni belgilash"></button>
+      </div>
       <input type="number" class="var-price" placeholder="Narx" min="1" value="${escapeHtml(price)}" required />
       <input type="number" class="var-stock" placeholder="Soni" min="0" value="${escapeHtml(stockVal)}" />
       <button type="button" class="btn btn-danger btn-sm remove-var-btn" aria-label="O‘chirish">✕</button>
     `;
+    setVariantRowColor(row, color || "");
+    row.querySelector(".color-pick-btn").addEventListener("click", () => openColorPicker(row));
     row.querySelector(".remove-var-btn").addEventListener("click", () => {
       if (container.children.length > 1) row.remove();
     });
@@ -1623,8 +1725,38 @@
       const prevSize = last?.querySelector(".var-size")?.value?.trim() || "";
       const prevPrice = last?.querySelector(".var-price")?.value || "";
       const row = addVariantRow(prevSize, prevPrice, "", "");
-      row.querySelector(".var-color")?.focus();
+      openColorPicker(row);
     });
+
+    // Color picker modal handlers
+    const closeColorPicker = () => {
+      activeColorRow = null;
+      document.getElementById("color-picker-modal")?.classList.add("hidden");
+    };
+    document.getElementById("close-cp-btn")?.addEventListener("click", closeColorPicker);
+    document.getElementById("color-picker-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "color-picker-modal") closeColorPicker();
+    });
+    document.getElementById("cp-grid")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-cp-color]");
+      if (!btn || !activeColorRow) return;
+      setVariantRowColor(activeColorRow, btn.dataset.cpColor);
+      closeColorPicker();
+    });
+    document.getElementById("cp-custom-btn")?.addEventListener("click", () => {
+      const val = (document.getElementById("cp-custom-input")?.value || "").trim();
+      if (!val || !activeColorRow) {
+        showToast("Rang nomini kiriting.");
+        return;
+      }
+      setVariantRowColor(activeColorRow, val);
+      closeColorPicker();
+    });
+    document.getElementById("cp-clear-btn")?.addEventListener("click", () => {
+      if (activeColorRow) setVariantRowColor(activeColorRow, "");
+      closeColorPicker();
+    });
+
     document.getElementById("prod-cancel-edit").addEventListener("click", () => {
       resetProductForm();
       switchTab("adm-products");
@@ -1636,9 +1768,9 @@
       if (!files.length) return;
       const existingCount = (state.existingEditImages || []).length;
       const currentNewCount = (state.selectedNewFiles || []).length;
-      const slots = Math.max(0, 5 - existingCount - currentNewCount);
+      const slots = Math.max(0, 10 - existingCount - currentNewCount);
       if (slots <= 0) {
-        showToast("Maksimal 5 ta rasm bo‘lishi mumkin! Avval biror rasmni o‘chiring.");
+        showToast("Maksimal 10 ta rasm bo‘lishi mumkin! Avval biror rasmni o‘chiring.");
         e.target.value = "";
         return;
       }
@@ -1646,7 +1778,7 @@
         state.selectedNewFiles.push({ file, previewUrl: URL.createObjectURL(file) });
       });
       if (files.length > slots) {
-        showToast(`Faqat ${slots} ta rasm qo‘shildi (maksimal 5 ta).`);
+        showToast(`Faqat ${slots} ta rasm qo‘shildi (maksimal 10 ta).`);
       }
       e.target.value = "";
       renderProductImagesPreview();
@@ -2132,8 +2264,11 @@
       const sizesEl = document.getElementById("pd-sizes");
       sizesEl.innerHTML = variants
         .map(
-          (v) =>
-            `<button type="button" class="size-pill ${activeVar && v.id === activeVar.id ? "active" : ""}" data-pd-var="${v.id}">${escapeHtml(v.color ? `${v.size} · ${v.color}` : v.size)}</button>`
+          (v) => {
+            const dot = v.color ? renderColorDot(v.color) : "";
+            const label = v.color ? `${v.size} · ${v.color}` : v.size;
+            return `<button type="button" class="size-pill ${activeVar && v.id === activeVar.id ? "active" : ""}" data-pd-var="${v.id}">${dot}<span>${escapeHtml(label)}</span></button>`;
+          }
         )
         .join("");
 
