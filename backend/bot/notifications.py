@@ -557,3 +557,35 @@ async def send_daily_pdf_report_to_admins() -> int:
         except Exception as exc:
             logger.warning("Kunlik PDF (%s) yuborilmadi: %s", admin_id, exc)
     return sent
+
+
+async def dispatch_reminder(title: str, message_text: str, target: str) -> tuple[int, int]:
+    """Send a scheduled or manual reminder to admins, customers, or both."""
+    bot = get_bot()
+    if bot is None:
+        return (0, 0)
+
+    admin_ids = _get_all_admin_telegram_ids()
+    recipient_ids: Set[int] = set()
+    if target in ("admins", "both"):
+        recipient_ids.update(admin_ids)
+    if target in ("customers", "both"):
+        with SessionLocal() as db:
+            users = list(db.scalars(select(User)).all())
+            for u in users:
+                if u.telegram_id and u.telegram_id > 0:
+                    if target == "customers" and u.telegram_id in admin_ids:
+                        continue
+                    recipient_ids.add(int(u.telegram_id))
+
+    text = f"⏰ <b>{html.escape(title)}</b>\n\n{html.escape(message_text)}"
+    sent = 0
+    failed = 0
+    for chat_id in recipient_ids:
+        try:
+            await bot.send_message(chat_id=chat_id, text=text)
+            sent += 1
+        except Exception as exc:
+            failed += 1
+            logger.warning("Eslatma (%s) yuborilmadi: %s", chat_id, exc)
+    return (sent, failed)

@@ -187,6 +187,10 @@
       loadAdminChannels();
       loadAdminHistory();
     }
+    if (tab === "adm-reminders") {
+      renderReminderTemplates();
+      loadAdminReminders();
+    }
   }
 
   function loadProfile() {
@@ -874,6 +878,92 @@
                 ${ch.username ? `@${escapeHtml(ch.username)} · ` : ""}ID: <code>${escapeHtml(ch.chat_id)}</code>
               </div>
               <button type="button" class="btn btn-danger btn-sm" data-delete-channel="${ch.chat_id}">Uzish</button>
+            </div>
+          </div>
+        `
+        )
+        .join("");
+    } catch (err) {
+      list.innerHTML = `<div class="alert alert-warning">${escapeHtml(err.message)}</div>`;
+      empty.classList.add("hidden");
+    }
+  }
+
+  const REMINDER_TEMPLATES = [
+    {
+      label: "⚠️ Buyurtmalarga qaralmayapti",
+      title: "Buyurtmalarni tekshirish",
+      message: "2 kundan beri buyurtmalarga qaralmayapti! Iltimos, Admin Panelga kirib buyurtmalarni ko‘rib chiqing.",
+      target: "admins",
+      send_time: "10:00",
+      repeat_days: 2,
+    },
+    {
+      label: "📦 Ombor qoldig‘ini tekshirish",
+      title: "Ombor qoldig‘i",
+      message: "Qolmagan yoki kam qolgan mahsulotlar sonini tekshirib yangilang.",
+      target: "admins",
+      send_time: "09:00",
+      repeat_days: 3,
+    },
+    {
+      label: "🧺 Yangi mahsulotlar (mijozlarga)",
+      title: "Yangi mahsulotlar",
+      message: "Sochiqchi Urgut'da sifatli paxta sochiqlar mavjud! Buyurtma berish uchun Mini App'ni oching.",
+      target: "customers",
+      send_time: "11:00",
+      repeat_days: 3,
+    },
+    {
+      label: "✨ Haftalik taklif (mijozlarga)",
+      title: "Sochiqchi Urgut taklifi",
+      message: "Sochiqchi Urgut bilan hamkorligingiz uchun rahmat! Yangi buyurtmalaringizni kutib qolamiz.",
+      target: "customers",
+      send_time: "14:00",
+      repeat_days: 7,
+    },
+  ];
+
+  function renderReminderTemplates() {
+    const box = document.getElementById("reminder-templates");
+    if (!box) return;
+    box.innerHTML = REMINDER_TEMPLATES.map(
+      (t, i) => `<button type="button" class="chip" data-rem-tpl="${i}">${escapeHtml(t.label)}</button>`
+    ).join("");
+  }
+
+  async function loadAdminReminders() {
+    const list = document.getElementById("admin-reminders-list");
+    const empty = document.getElementById("admin-reminders-empty");
+    if (!list || !empty) return;
+    try {
+      const items = await apiFetch("/api/admin/reminders");
+      if (!items.length) {
+        list.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+      empty.classList.add("hidden");
+      const targetLabels = { admins: "👮 Adminlar", customers: "👥 Mijozlar", both: "📢 Hammaga" };
+      list.innerHTML = items
+        .map(
+          (r) => `
+          <div class="card" style="${r.is_active ? "" : "opacity:0.6;"}">
+            <div class="order-card-top">
+              <strong>⏰ ${escapeHtml(r.title)}</strong>
+              <span class="status-badge ${r.is_active ? "status-completed" : "status-pending_review"}">
+                ${r.is_active ? "Faol" : "To‘xtatilgan"}
+              </span>
+            </div>
+            <div class="cart-item-meta" style="margin:4px 0 6px;">
+              ${escapeHtml(r.message)}<br/>
+              <strong>${targetLabels[r.target] || r.target}</strong> · 🕒 ${escapeHtml(r.send_time)} · Har <strong>${r.repeat_days}</strong> kunda
+              ${r.last_sent_at ? `<br/>Oxirgi yuborilgan: ${formatDate(r.last_sent_at)}` : ""}
+            </div>
+            <div class="order-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-rem-send="${r.id}">▶️ Hozir yuborish</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-rem-toggle="${r.id}">${r.is_active ? "⏸ To‘xtatish" : "▶️ Yoqish"}</button>
+              <button type="button" class="btn btn-danger btn-sm" data-rem-del="${r.id}">O‘chirish</button>
             </div>
           </div>
         `
@@ -2347,6 +2437,95 @@
         if (btn) {
           btn.disabled = false;
           btn.textContent = "Saqlash";
+        }
+      }
+    });
+    // Admin Reminders (Eslatmalar) navigation & actions
+    document.getElementById("open-reminders-btn")?.addEventListener("click", () => switchTab("adm-reminders"));
+    document.getElementById("back-from-reminders-btn")?.addEventListener("click", () => switchTab("adm-info"));
+    document.getElementById("admin-refresh-reminders")?.addEventListener("click", loadAdminReminders);
+
+    document.getElementById("reminder-templates")?.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-rem-tpl]");
+      if (!chip) return;
+      const tpl = REMINDER_TEMPLATES[Number(chip.dataset.remTpl)];
+      if (!tpl) return;
+      document.getElementById("rem-title").value = tpl.title;
+      document.getElementById("rem-message").value = tpl.message;
+      document.getElementById("rem-target").value = tpl.target;
+      document.getElementById("rem-time").value = tpl.send_time;
+      document.getElementById("rem-days").value = String(tpl.repeat_days);
+      showToast(`✨ Namuna to‘ldirildi: ${tpl.title}`);
+    });
+
+    document.getElementById("reminder-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("rem-submit-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Saqlanmoqda...";
+      }
+      try {
+        await apiFetch("/api/admin/reminders", {
+          method: "POST",
+          body: JSON.stringify({
+            title: document.getElementById("rem-title").value.trim(),
+            message: document.getElementById("rem-message").value.trim(),
+            target: document.getElementById("rem-target").value,
+            send_time: document.getElementById("rem-time").value,
+            repeat_days: Number(document.getElementById("rem-days").value || 1),
+          }),
+        });
+        document.getElementById("rem-title").value = "";
+        document.getElementById("rem-message").value = "";
+        showToast("⏰ Eslatma saqlandi!");
+        await loadAdminReminders();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "⏰ Eslatmani saqlash";
+        }
+      }
+    });
+
+    document.getElementById("admin-reminders-list")?.addEventListener("click", async (e) => {
+      const sendBtn = e.target.closest("[data-rem-send]");
+      if (sendBtn) {
+        sendBtn.disabled = true;
+        try {
+          const res = await apiFetch(`/api/admin/reminders/${sendBtn.dataset.remSend}/send-now`, { method: "POST" });
+          showToast(`✅ Eslatma ${res.sent || 0} ta foydalanuvchiga yuborildi!`);
+          loadAdminReminders();
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          sendBtn.disabled = false;
+        }
+        return;
+      }
+
+      const togBtn = e.target.closest("[data-rem-toggle]");
+      if (togBtn) {
+        try {
+          await apiFetch(`/api/admin/reminders/${togBtn.dataset.remToggle}/toggle`, { method: "PATCH" });
+          showToast("Eslatma holati yangilandi!");
+          loadAdminReminders();
+        } catch (err) {
+          showToast(err.message);
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest("[data-rem-del]");
+      if (delBtn) {
+        try {
+          await apiFetch(`/api/admin/reminders/${delBtn.dataset.remDel}`, { method: "DELETE" });
+          showToast("🗑 Eslatma o‘chirildi!");
+          loadAdminReminders();
+        } catch (err) {
+          showToast(err.message);
         }
       }
     });

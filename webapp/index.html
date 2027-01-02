@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=15" />
+  <link rel="stylesheet" href="/css/styles.css?v=16" />
 </head>
 <body>
   <div id="app">
@@ -286,6 +286,10 @@
 
         <div id="admin-stats-grid" class="stats-grid" style="margin:12px 0 14px;"></div>
 
+        <button type="button" id="open-reminders-btn" class="btn btn-primary btn-block" style="margin-bottom:12px;">
+          ⏰ Eslatmalar (admin va mijozlar uchun)
+        </button>
+
         <div class="card form-card" style="margin-bottom:12px;">
           <h3>📄 PDF hisobotlar (bo‘limlar bo‘yicha)</h3>
           <p class="cart-item-meta" style="margin:0;">Statistika, faol/tugallangan buyurtmalar, ombor qoldig‘i, mijozlar va tarix alohida bo‘limlarda.</p>
@@ -326,6 +330,57 @@
         <div id="admin-history-list" class="orders-list"></div>
         <div id="admin-history-empty" class="empty-state hidden">
           <p>Hozircha harakatlar tarixi bo‘sh.</p>
+        </div>
+      </section>
+
+      <!-- A6. ADMIN REMINDERS / ESLATMALAR -->
+      <section id="view-adm-reminders" class="view">
+        <div class="section-header-row">
+          <button type="button" id="back-from-reminders-btn" class="btn btn-glass btn-sm">← Orqaga</button>
+          <h2 class="section-title" style="margin:0;">⏰ Eslatmalar</h2>
+          <button type="button" id="admin-refresh-reminders" class="btn btn-glass btn-sm">↻</button>
+        </div>
+
+        <div class="card form-card" style="margin:12px 0;">
+          <h3 style="margin:0 0 4px;">✨ Tayyor namunalar (bosib to‘ldiring)</h3>
+          <div id="reminder-templates" class="chips" style="flex-wrap:wrap;"></div>
+        </div>
+
+        <form id="reminder-form" class="card form-card" style="margin-bottom:14px;">
+          <h3 style="margin:0 0 2px;">➕ Yangi eslatma qo‘shish</h3>
+          <label class="field">
+            <span>Sarlavha *</span>
+            <input type="text" id="rem-title" required minlength="2" maxlength="160" placeholder="Masalan: Buyurtmalarni tekshirish" />
+          </label>
+          <label class="field">
+            <span>Eslatma matni *</span>
+            <textarea id="rem-message" rows="3" required minlength="2" maxlength="2000" placeholder="Nima haqida eslatish kerak?"></textarea>
+          </label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <label class="field">
+              <span>Kimga *</span>
+              <select id="rem-target" class="select-compact" style="width:100%;padding:9px 8px;">
+                <option value="admins">👮 Adminlarga</option>
+                <option value="customers">👥 Mijozlarga</option>
+                <option value="both">📢 Hammaga</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Vaqti (Toshkent) *</span>
+              <input type="time" id="rem-time" required value="10:00" />
+            </label>
+          </div>
+          <label class="field">
+            <span>Har necha kunda takrorlansin? *</span>
+            <input type="number" id="rem-days" required min="1" max="365" value="2" placeholder="Masalan: 2 (har 2 kunda)" />
+          </label>
+          <button type="submit" id="rem-submit-btn" class="btn btn-primary btn-block">⏰ Eslatmani saqlash</button>
+        </form>
+
+        <h3 class="subsection-title">📋 Qo‘shilgan eslatmalar</h3>
+        <div id="admin-reminders-list" class="orders-list"></div>
+        <div id="admin-reminders-empty" class="empty-state hidden">
+          <p>Hozircha eslatmalar yo‘q. Yuqoridagi namunalardan birini tanlang yoki yangisini yarating.</p>
         </div>
       </section>
     </main>
@@ -690,6 +745,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=15"></script>
+  <script src="/js/app.js?v=16"></script>
 </body>
 </html>

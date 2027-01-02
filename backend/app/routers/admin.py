@@ -1229,3 +1229,136 @@ async def admin_broadcast_customers(
     )
     db.commit()
     return {"ok": True, "sent": sent, "failed": failed}
+
+
+class ReminderCreateIn(BaseModel):
+    title: str = Field(..., min_length=2, max_length=160)
+    message: str = Field(..., min_length=2, max_length=2000)
+    target: str = Field(default="admins", max_length=20)
+    send_time: str = Field(default="09:00", max_length=5)
+    repeat_days: int = Field(default=1, ge=1, le=365)
+
+
+@router.get("/reminders")
+def admin_list_reminders(
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.models import Reminder
+
+    rows = list(db.scalars(select(Reminder).order_by(Reminder.is_active.desc(), Reminder.created_at.desc())).all())
+    return [
+        {
+            "id": r.id,
+            "title": r.title,
+            "message": r.message,
+            "target": r.target,
+            "send_time": r.send_time,
+            "repeat_days": r.repeat_days,
+            "is_active": r.is_active,
+            "last_sent_at": r.last_sent_at.isoformat() if r.last_sent_at else None,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/reminders", status_code=status.HTTP_201_CREATED)
+def admin_create_reminder(
+    payload: ReminderCreateIn,
+    admin_user: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    import re
+    from app.models import Reminder
+
+    target = payload.target.strip().lower()
+    if target not in ("admins", "customers", "both"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Maqsad faqat admins, customers yoki both bo'lishi kerak.")
+    send_time = payload.send_time.strip()
+    if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", send_time):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Vaqt HH:MM formatida bo'lishi kerak (masalan, 09:00).")
+
+    r = Reminder(
+        title=payload.title.strip(),
+        message=payload.message.strip(),
+        target=target,
+        send_time=send_time,
+        repeat_days=int(payload.repeat_days),
+        is_active=True,
+    )
+    db.add(r)
+    _log_admin_action(
+        db=db,
+        admin_user=admin_user,
+        action="reminder_create",
+        details=f"Eslatma qo'shildi: {r.title} ({r.target}, {r.send_time}, har {r.repeat_days} kunda)",
+    )
+    db.commit()
+    db.refresh(r)
+    return {
+        "id": r.id,
+        "title": r.title,
+        "message": r.message,
+        "target": r.target,
+        "send_time": r.send_time,
+        "repeat_days": r.repeat_days,
+        "is_active": r.is_active,
+        "last_sent_at": None,
+    }
+
+
+@router.patch("/reminders/{reminder_id}/toggle")
+def admin_toggle_reminder(
+    reminder_id: int,
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.models import Reminder
+
+    r = db.get(Reminder, reminder_id)
+    if r is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Eslatma topilmadi.")
+    r.is_active = not r.is_active
+    db.commit()
+    return {"ok": True, "id": r.id, "is_active": r.is_active}
+
+
+@router.post("/reminders/{reminder_id}/send-now")
+async def admin_send_reminder_now(
+    reminder_id: int,
+    admin_user: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timezone
+    from app.models import Reminder
+    from bot.notifications import dispatch_reminder
+
+    r = db.get(Reminder, reminder_id)
+    if r is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Eslatma topilmadi.")
+    sent, failed = await dispatch_reminder(r.title, r.message, r.target)
+    r.last_sent_at = datetime.now(timezone.utc)
+    _log_admin_action(
+        db=db,
+        admin_user=admin_user,
+        action="reminder_send",
+        details=f"Eslatma hozir yuborildi: {r.title} ({sent} ta muvaffaqiyatli, {failed} ta xato)",
+    )
+    db.commit()
+    return {"ok": True, "sent": sent, "failed": failed}
+
+
+@router.delete("/reminders/{reminder_id}")
+def admin_delete_reminder(
+    reminder_id: int,
+    _: Optional[User] = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.models import Reminder
+
+    r = db.get(Reminder, reminder_id)
+    if r is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Eslatma topilmadi.")
+    db.delete(r)
+    db.commit()
+    return {"ok": True, "deleted_id": reminder_id}

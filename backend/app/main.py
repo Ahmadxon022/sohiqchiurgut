@@ -96,6 +96,53 @@ async def _daily_report_scheduler() -> None:
         await asyncio.sleep(60)
 
 
+async def _reminders_scheduler() -> None:
+    """Check and dispatch active Reminder rows every minute using Asia/Tashkent (UTC+5) time."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select
+    from app.models import Reminder
+    from bot.notifications import dispatch_reminder
+
+    tashkent_tz = timezone(timedelta(hours=5))
+    logger.info("Eslatmalar jadvali faol (har daqiqada tekshiriladi).")
+    await asyncio.sleep(45)
+    while True:
+        try:
+            now_utc = datetime.now(timezone.utc)
+            now_t = now_utc.astimezone(tashkent_tz)
+            hhmm = now_t.strftime("%H:%M")
+
+            due: list[tuple[int, str, str, str]] = []
+            with SessionLocal() as db:
+                reminders = list(
+                    db.scalars(select(Reminder).where(Reminder.is_active.is_(True))).all()
+                )
+                for r in reminders:
+                    if (r.send_time or "").strip() != hhmm:
+                        continue
+                    if r.last_sent_at is not None:
+                        last_t = (
+                            r.last_sent_at.replace(tzinfo=timezone.utc)
+                            if r.last_sent_at.tzinfo is None
+                            else r.last_sent_at
+                        ).astimezone(tashkent_tz)
+                        if (now_t.date() - last_t.date()).days < max(1, int(r.repeat_days or 1)):
+                            continue
+                    r.last_sent_at = now_utc
+                    due.append((r.id, r.title, r.message, r.target))
+                if due:
+                    db.commit()
+
+            for rid, title, message, target in due:
+                sent, failed = await dispatch_reminder(title, message, target)
+                logger.info("Eslatma #%s (%s) yuborildi: ok=%s, xato=%s", rid, target, sent, failed)
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.warning("Eslatmalar jadvali ogohlantirishi: %s", exc)
+        await asyncio.sleep(30)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings = get_settings()
@@ -106,9 +153,11 @@ async def lifespan(_: FastAPI):
 
     bot_task = None
     daily_report_task = None
+    reminders_task = None
     if settings.run_bot and get_bot() is not None:
         bot_task = asyncio.create_task(_run_polling())
         daily_report_task = asyncio.create_task(_daily_report_scheduler())
+        reminders_task = asyncio.create_task(_reminders_scheduler())
 
     keep_alive_task = None
     if settings.keep_alive and settings.webapp_url.startswith("https://"):
@@ -116,7 +165,7 @@ async def lifespan(_: FastAPI):
 
     yield
 
-    for task in (bot_task, daily_report_task, keep_alive_task):
+    for task in (bot_task, daily_report_task, reminders_task, keep_alive_task):
         if task is not None:
             task.cancel()
             try:
