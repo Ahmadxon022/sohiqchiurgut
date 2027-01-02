@@ -463,11 +463,11 @@
 
         const previewHtml = colors.length > 0
           ? `<div class="card-color-dots">
-              ${colors.slice(0, 5).map((c) => {
+              ${colors.slice(0, 2).map((c) => {
                 const dot = c !== "Boshqa" ? renderColorDot(c) : "";
-                return `<span class="card-color-chip">${dot}<span>${escapeHtml(c)}</span></span>`;
+                return `<span class="card-color-chip">${dot}<span>${escapeHtml(formatColorName(c))}</span></span>`;
               }).join("")}
-              ${colors.length > 5 ? `<span class="card-color-chip">+${colors.length - 5}</span>` : ""}
+              ${colors.length > 2 ? `<span class="card-color-chip">+${colors.length - 2}</span>` : ""}
             </div>`
           : `<div class="card-size-hint">${uniqueSizes.length} xil razmer</div>`;
 
@@ -1135,6 +1135,7 @@
     { name: "Qizil", hex: "#DC2626" },
     { name: "Bordo", hex: "#7F1D1D" },
     { name: "Pushti", hex: "#EC4899" },
+    { name: "Shaftoli", hex: "#FFCBA4", darkCheck: true },
     { name: "Sariq", hex: "#EAB308", darkCheck: true },
     { name: "Zarg‘aldoq", hex: "#F97316" },
     { name: "Yashil", hex: "#16A34A" },
@@ -1150,11 +1151,20 @@
     return String(s || "").trim().toLowerCase().replace(/[‘’'`ʻʼ]/g, "");
   }
 
+  function formatColorName(raw) {
+    const cleaned = String(raw || "").replace(/\s*#[0-9a-fA-F]{6}\b/g, "").trim();
+    return cleaned || String(raw || "").trim();
+  }
+
   function getColorHex(name) {
-    const key = normalizeColorKey(name);
-    if (!key) return null;
+    const raw = String(name || "").trim();
+    if (!raw) return null;
+    const hexMatch = raw.match(/#[0-9a-fA-F]{6}\b/);
+    if (hexMatch) return hexMatch[0];
+    const key = normalizeColorKey(raw);
     const found = COLOR_PRESETS.find((c) => normalizeColorKey(c.name) === key);
     if (found) return found.hex;
+    if (key.includes("shaftoli") || key.includes("persik")) return "#FFCBA4";
     if (key.includes("kok") && key.includes("toq")) return "#1E3A8A";
     if (key.includes("kok")) return "#2563EB";
     if (key.includes("oq")) return "#FFFFFF";
@@ -1171,6 +1181,7 @@
     if (key.includes("feruza") || key.includes("biryuza")) return "#14B8A6";
     if (key.includes("havorang")) return "#38BDF8";
     if (key.includes("bordo")) return "#7F1D1D";
+    if (key.includes("oltin")) return "#D4AF37";
     return "#94A3B8";
   }
 
@@ -1190,7 +1201,7 @@
     const btn = groupEl.querySelector(".color-pick-btn");
     if (btn) {
       if (val) {
-        btn.innerHTML = `${renderColorDot(val)}<span class="cpb-label">${escapeHtml(val)}</span>`;
+        btn.innerHTML = `${renderColorDot(val)}<span class="cpb-label">${escapeHtml(formatColorName(val))}</span>`;
       } else {
         btn.innerHTML = `<span>🎨</span><span class="cpb-label" style="opacity:0.75;">Rangni tanlang</span>`;
       }
@@ -1202,9 +1213,14 @@
     const modal = document.getElementById("color-picker-modal");
     const grid = document.getElementById("cp-grid");
     const customInput = document.getElementById("cp-custom-input");
+    const wheelInput = document.getElementById("cp-wheel-input");
+    const wheelPreview = document.getElementById("cp-wheel-preview");
     if (!modal || !grid) return;
     const current = (groupEl?.querySelector(".cg-color")?.value || "").trim();
-    const currentKey = normalizeColorKey(current);
+    const currentKey = normalizeColorKey(formatColorName(current));
+    const currentHex = getColorHex(current) || "#FFCBA4";
+    if (wheelInput) wheelInput.value = currentHex;
+    if (wheelPreview) wheelPreview.style.background = currentHex;
     grid.innerHTML = COLOR_PRESETS.map((c) => {
       const selected = currentKey && normalizeColorKey(c.name) === currentKey;
       const checkColor = c.darkCheck ? "#0F172A" : "#FFFFFF";
@@ -1421,34 +1437,34 @@
           (v) => v.stock !== null && v.stock !== undefined && Number(v.stock) > 0 && Number(v.stock) < threshold
         );
         const showKeldi = anyOut || lowVar;
-        const varsHtml = (p.variants || [])
-          .map((v) => {
-            const st =
-              v.stock === null || v.stock === undefined
-                ? ""
-                : v.stock <= 0
-                  ? ` (<span style="color:#f87171;font-weight:700;">0 dona</span>)`
-                  : threshold > 0 && v.stock < threshold
-                    ? ` (<span style="color:#fbbf24;font-weight:700;">⚠️ ${v.stock} dona</span>)`
-                    : ` (${v.stock} dona)`;
-            return `${escapeHtml(v.size)}${v.color ? ` (${escapeHtml(v.color)})` : ""}: ${formatUZS(v.price)}${st}`;
-          })
-          .join(" | ");
+        const pVars = p.variants || [];
+        const pColors = Array.from(new Set(pVars.map((v) => formatColorName(v.color)).filter(Boolean)));
+        const pSizes = Array.from(new Set(pVars.map((v) => v.size).filter(Boolean)));
+        const pPrices = pVars.map((v) => Number(v.price || 0)).filter((x) => x > 0);
+        const pMinPrice = pPrices.length ? Math.min(...pPrices) : 0;
+        const pMaxPrice = pPrices.length ? Math.max(...pPrices) : 0;
+        const pPriceTxt = pMinPrice ? (pMinPrice === pMaxPrice ? formatUZS(pMinPrice) : `${formatUZS(pMinPrice)} dan`) : "";
+        const summaryParts = [];
+        if (pColors.length) summaryParts.push(`🎨 ${pColors.length} rang`);
+        if (pSizes.length) summaryParts.push(`📏 ${pSizes.length} razmer`);
+        if (pPriceTxt) summaryParts.push(pPriceTxt);
         const missingLine = anyOut
-          ? `<div style="color:#fca5a5;font-size:11px;font-weight:700;margin-top:2px;">❌ Qolmagan: ${escapeHtml(outSizes.join(", "))}</div>`
+          ? `<div style="color:#fca5a5;font-size:11px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">❌ Qolmagan: ${escapeHtml(outSizes.slice(0, 3).join(", "))}${outSizes.length > 3 ? ` +${outSizes.length - 3}` : ""}</div>`
           : "";
         return `
           <div class="admin-product-item ${p.is_active ? "" : "inactive"} ${anyOut ? "out-of-stock" : ""}">
-            <div style="display:flex;gap:10px;align-items:center;flex:1;min-width:0;">
-              <img src="${src}" alt="${escapeHtml(p.name)}" data-open-admin-prod="${p.id}"
+            <div style="display:flex;gap:10px;align-items:center;flex:1;min-width:0;" data-open-admin-prod="${p.id}">
+              <img src="${src}" alt="${escapeHtml(p.name)}"
                 onerror="this.onerror=null;this.src='${PLACEHOLDER_SVG}'"
-                style="width:56px;height:56px;object-fit:cover;border-radius:10px;flex-shrink:0;cursor:zoom-in;" />
-              <div style="min-width:0;">
-                <strong data-open-admin-prod="${p.id}" style="cursor:pointer;${anyOut ? "color:#fca5a5;" : ""}">${escapeHtml(p.name)}</strong>
+                style="width:56px;height:56px;object-fit:cover;border-radius:10px;flex-shrink:0;cursor:pointer;" />
+              <div style="min-width:0;cursor:pointer;">
+                <strong class="adm-prod-summary" style="display:block;${anyOut ? "color:#fca5a5;" : ""}">${escapeHtml(p.name)}</strong>
                 ${prodOut ? ` <span class="status-badge status-rejected" style="font-size:10px;padding:1px 6px;">Qolmagan</span>` : anyOut ? ` <span class="status-badge status-rejected" style="font-size:10px;padding:1px 6px;">Ba’zi razmer yo‘q</span>` : lowVar ? ` <span class="status-badge status-pending_review" style="font-size:10px;padding:1px 6px;">⚠️ Kam qoldi</span>` : ""}
-                <div class="cart-item-meta">
-                  ${escapeHtml(p.category)} · ${p.is_active ? "Faol" : "Nofaol"}${imgs.length > 1 ? ` · 🖼 ${imgs.length}` : ""}<br/>
-                  ${varsHtml}
+                <div class="cart-item-meta adm-prod-summary">
+                  ${escapeHtml(p.category)} · ${p.is_active ? "Faol" : "Nofaol"}${imgs.length > 1 ? ` · 🖼 ${imgs.length}` : ""}
+                </div>
+                <div class="cart-item-meta adm-prod-summary" style="font-weight:600;">
+                  ${summaryParts.join(" · ") || "Varianti yo‘q"}
                 </div>
                 ${missingLine}
               </div>
@@ -1888,14 +1904,24 @@
       closeColorPicker();
       focusNextFieldInGroup(targetGroup);
     });
+    document.getElementById("cp-wheel-input")?.addEventListener("input", (e) => {
+      const hex = e.target.value;
+      const preview = document.getElementById("cp-wheel-preview");
+      if (preview) preview.style.background = hex;
+    });
     document.getElementById("cp-custom-btn")?.addEventListener("click", () => {
       const val = (document.getElementById("cp-custom-input")?.value || "").trim();
-      if (!val || !activeColorGroup) {
-        showToast("Rang nomini kiriting.");
+      const wheelHex = (document.getElementById("cp-wheel-input")?.value || "").trim();
+      if (!activeColorGroup) return;
+      if (!val && !wheelHex) {
+        showToast("Rang nomini kiriting yoki dumaloq rangdan tanlang.");
         return;
       }
+      const savedColor = val
+        ? (wheelHex ? `${val} ${wheelHex.toUpperCase()}` : val)
+        : wheelHex.toUpperCase();
       const targetGroup = activeColorGroup;
-      setGroupColor(targetGroup, val);
+      setGroupColor(targetGroup, savedColor);
       closeColorPicker();
       focusNextFieldInGroup(targetGroup);
     });
@@ -2449,7 +2475,7 @@
                 const cVars = variants.filter((v) => ((v.color || "").trim() || "Boshqa") === c);
                 const cOut = cVars.every((v) => v.stock !== null && v.stock !== undefined && Number(v.stock) <= 0);
                 const dot = c !== "Boshqa" ? renderColorDot(c) : "";
-                return `<button type="button" class="color-pill ${c === activeColor ? "active" : ""} ${cOut ? "out-of-stock" : ""}" data-pd-color="${escapeHtml(c)}">${dot}<span>${escapeHtml(c)}</span></button>`;
+                return `<button type="button" class="color-pill ${c === activeColor ? "active" : ""} ${cOut ? "out-of-stock" : ""}" data-pd-color="${escapeHtml(c)}">${dot}<span>${escapeHtml(formatColorName(c))}</span></button>`;
               })
               .join("");
           }

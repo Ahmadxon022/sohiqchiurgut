@@ -163,31 +163,50 @@ async def push_admin_keyboard_to_user(admin_telegram_id: int) -> None:
         logger.warning("Admin tugmalarini (%s) yuborib bo'lmadi: %s", admin_telegram_id, exc)
 
 
-def _build_product_channel_caption(product_data: Dict[str, Any], bot_username: str) -> str:
-    """Build channel post caption WITHOUT low_stock_threshold (admin-only secret limit)."""
-    variant_lines = []
-    for v in product_data.get("variants") or []:
-        stock = v.get("stock")
-        if stock is None:
-            stock_txt = ""
-        elif int(stock) <= 0:
-            stock_txt = " — ❌ Qolmagan"
-        else:
-            stock_txt = f" — 📦 {int(stock)} dona"
-        color_str = f" ({html.escape(str(v['color']))})" if v.get("color") else ""
-        variant_lines.append(
-            f"• <b>{html.escape(str(v['size']))}</b>{color_str}: <b>{format_uzs(int(v['price']))}</b>{stock_txt}"
-        )
+def _clean_color_label(raw: Any) -> str:
+    import re
+    return re.sub(r"\s*#[0-9a-fA-F]{6}\b", "", str(raw or "")).strip()
 
-    desc = html.escape(str(product_data.get("description") or "").strip())
-    desc_block = f"\n📝 {desc}\n" if desc else "\n"
+
+def _build_product_channel_caption(product_data: Dict[str, Any], bot_username: str) -> str:
+    """Build concise, clean channel post caption WITHOUT low_stock_threshold."""
+    variants = list(product_data.get("variants") or [])
+    colors: list[str] = []
+    seen_colors: set[str] = set()
+    size_price_map: dict[str, tuple[int, int]] = {}  # size -> (min_price, max_price)
+
+    for v in variants:
+        c = _clean_color_label(v.get("color"))
+        if c and c.lower() not in seen_colors:
+            seen_colors.add(c.lower())
+            colors.append(c)
+        sz = str(v.get("size") or "").strip()
+        pr = int(v.get("price") or 0)
+        if sz:
+            if sz not in size_price_map:
+                size_price_map[sz] = (pr, pr)
+            else:
+                lo, hi = size_price_map[sz]
+                size_price_map[sz] = (min(lo, pr), max(hi, pr))
+
+    size_items = list(size_price_map.items())
+    shown_sizes = size_items[:7]
+    extra_count = max(0, len(size_items) - 7)
+
+    size_lines = []
+    for sz, (lo, hi) in shown_sizes:
+        price_txt = format_uzs(lo) if lo == hi else f"{format_uzs(lo)} dan"
+        size_lines.append(f"• {html.escape(sz)} — <b>{price_txt}</b>")
+    if extra_count > 0:
+        size_lines.append(f"<i>… va yana {extra_count} ta razmeri bor</i>")
+
+    color_line = f"🎨 Ranglar: {html.escape(', '.join(colors))}\n" if colors else ""
+    sizes_block = "\n".join(size_lines)
     return (
         f"🆕 <b>{html.escape(str(product_data['name']))}</b>\n"
-        f"🏷 {html.escape(str(product_data.get('category') or 'Sochiqlar'))}\n"
-        f"{desc_block}\n"
-        f"<b>Razmer va narxlar:</b>\n"
-        + "\n".join(variant_lines)
-        + f"\n\n🛍 Buyurtma berish: @{bot_username}"
+        f"{color_line}\n"
+        f"{sizes_block}\n\n"
+        f"🛍 Buyurtma: @{bot_username}"
     )
 
 
