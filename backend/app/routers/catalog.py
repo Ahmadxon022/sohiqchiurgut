@@ -93,9 +93,15 @@ def get_payment_info(db: Session = Depends(get_db)):
     settings = get_settings()
     card_row = db.get(AppSetting, "admin_card_number")
     holder_row = db.get(AppSetting, "admin_card_holder")
+    ig_row = db.get(AppSetting, "instagram_url")
+    tg_row = db.get(AppSetting, "telegram_url")
+    note_row = db.get(AppSetting, "social_note")
     return {
         "card_number": (card_row.value if card_row and card_row.value else settings.admin_card_number) or "8600 0000 0000 0000",
         "card_holder": (holder_row.value if holder_row and holder_row.value else settings.admin_card_holder) or "Sochiqchi Urgut",
+        "instagram_url": (ig_row.value if ig_row and ig_row.value else ""),
+        "telegram_url": (tg_row.value if tg_row and tg_row.value else ""),
+        "social_note": (note_row.value if note_row and note_row.value else ""),
     }
 
 

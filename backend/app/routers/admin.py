@@ -262,9 +262,15 @@ def admin_get_settings(
 
     card_row = db.get(AppSetting, "admin_card_number")
     holder_row = db.get(AppSetting, "admin_card_holder")
+    ig_row = db.get(AppSetting, "instagram_url")
+    tg_row = db.get(AppSetting, "telegram_url")
+    note_row = db.get(AppSetting, "social_note")
     return {
         "card_number": (card_row.value if card_row and card_row.value else settings.admin_card_number) or "8600 0000 0000 0000",
         "card_holder": (holder_row.value if holder_row and holder_row.value else settings.admin_card_holder) or "Sohiqchiurgut",
+        "instagram_url": (ig_row.value if ig_row and ig_row.value else ""),
+        "telegram_url": (tg_row.value if tg_row and tg_row.value else ""),
+        "social_note": (note_row.value if note_row and note_row.value else ""),
     }
 
 
@@ -276,22 +282,44 @@ def admin_update_settings(
 ):
     from app.models import AppSetting
 
-    card_number = str(payload.get("card_number", "")).strip()
-    card_holder = str(payload.get("card_holder", "")).strip() or "Sohiqchiurgut"
-    if len(card_number) < 8:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Karta raqami noto‘g‘ri (kamida 8 belgi).",
-        )
+    updates: dict[str, str] = {}
+    if "card_number" in payload:
+        card_number = str(payload.get("card_number", "")).strip()
+        if len(card_number) < 8:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Karta raqami noto‘g‘ri (kamida 8 belgi).",
+            )
+        updates["admin_card_number"] = card_number[:40]
+    if "card_holder" in payload:
+        updates["admin_card_holder"] = (str(payload.get("card_holder", "")).strip() or "Sochiqchi Urgut")[:120]
+    if "instagram_url" in payload:
+        updates["instagram_url"] = str(payload.get("instagram_url", "")).strip()[:300]
+    if "telegram_url" in payload:
+        updates["telegram_url"] = str(payload.get("telegram_url", "")).strip()[:300]
+    if "social_note" in payload:
+        updates["social_note"] = str(payload.get("social_note", "")).strip()[:500]
 
-    for k, v in (("admin_card_number", card_number[:40]), ("admin_card_holder", card_holder[:120])):
+    for k, v in updates.items():
         row = db.get(AppSetting, k)
         if row is None:
             db.add(AppSetting(key=k, value=v))
         else:
             row.value = v
     db.commit()
-    return {"ok": True, "card_number": card_number[:40], "card_holder": card_holder[:120]}
+
+    def _get_val(key: str, default: str = "") -> str:
+        r = db.get(AppSetting, key)
+        return r.value if r and r.value else default
+
+    return {
+        "ok": True,
+        "card_number": _get_val("admin_card_number", "8600 0000 0000 0000"),
+        "card_holder": _get_val("admin_card_holder", "Sochiqchi Urgut"),
+        "instagram_url": _get_val("instagram_url"),
+        "telegram_url": _get_val("telegram_url"),
+        "social_note": _get_val("social_note"),
+    }
 
 
 @router.get("/products", response_model=List[ProductOut])

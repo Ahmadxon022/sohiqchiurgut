@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sochiqchi Urgut — Sochiqlar Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/css/styles.css?v=16" />
+  <link rel="stylesheet" href="/css/styles.css?v=17" />
 </head>
 <body>
   <div id="app">
@@ -107,6 +107,11 @@
           </label>
           <button type="submit" class="btn btn-primary btn-block">Profilni saqlash</button>
         </form>
+        <div id="customer-social-card" class="card hidden" style="margin-top:12px;">
+          <h3 style="margin:0 0 6px;font-size:15px;">🌐 Biz bilan bog‘laning</h3>
+          <p id="cust-social-note" class="cart-item-meta" style="margin:0 0 10px;"></p>
+          <div id="cust-social-links" class="contact-pills"></div>
+        </div>
         <div class="card" style="margin-top:12px;">
           <button type="button" id="customer-logout-btn" class="btn btn-danger btn-block">
             🚪 Akkauntdan chiqish
@@ -311,6 +316,23 @@
             <input type="text" id="adm-card-holder" maxlength="120" placeholder="Sochiqchi Urgut" />
           </label>
           <button type="submit" class="btn btn-primary btn-sm">Karta ma’lumotlarini saqlash</button>
+        </form>
+
+        <form id="admin-social-form" class="card form-card" style="margin-top:12px;">
+          <h3>🌐 Instagram va Telegram sahifalar</h3>
+          <label class="field">
+            <span>Instagram linki</span>
+            <input type="url" id="adm-instagram-url" maxlength="300" placeholder="https://instagram.com/sochiqchiurgut" />
+          </label>
+          <label class="field">
+            <span>Telegram linki</span>
+            <input type="url" id="adm-telegram-url" maxlength="300" placeholder="https://t.me/sochiqchiurgut" />
+          </label>
+          <label class="field">
+            <span>Mijozlarga nima yozilsin (tavsiya / izoh)</span>
+            <textarea id="adm-social-note" rows="2" maxlength="500" placeholder="Masalan: Bizning sahifalarimizga obuna bo‘ling — yangiliklar va aksiyalardan xabardor bo‘ling!"></textarea>
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">Saqlash</button>
         </form>
 
         <h3 class="subsection-title" style="margin-top:18px;">📢 Ulangan kanallar (avto-post)</h3>
@@ -745,6 +767,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=16"></script>
+  <script src="/js/app.js?v=17"></script>
 </body>
 </html>

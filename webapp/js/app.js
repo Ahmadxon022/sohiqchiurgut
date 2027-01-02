@@ -211,6 +211,12 @@
       const s = await apiFetch("/api/admin/settings");
       document.getElementById("adm-card-number").value = s.card_number || "";
       document.getElementById("adm-card-holder").value = s.card_holder || "";
+      const igEl = document.getElementById("adm-instagram-url");
+      const tgEl = document.getElementById("adm-telegram-url");
+      const noteEl = document.getElementById("adm-social-note");
+      if (igEl) igEl.value = s.instagram_url || "";
+      if (tgEl) tgEl.value = s.telegram_url || "";
+      if (noteEl) noteEl.value = s.social_note || "";
     } catch {
       // ignore
     }
@@ -315,11 +321,33 @@
     }
   }
 
+  function renderCustomerSocial() {
+    const card = document.getElementById("customer-social-card");
+    const noteEl = document.getElementById("cust-social-note");
+    const linksEl = document.getElementById("cust-social-links");
+    if (!card || !noteEl || !linksEl) return;
+    const ig = (state.paymentInfo && state.paymentInfo.instagram_url) || "";
+    const tgu = (state.paymentInfo && state.paymentInfo.telegram_url) || "";
+    const note = (state.paymentInfo && state.paymentInfo.social_note) || "";
+    if (!ig && !tgu && !note) {
+      card.classList.add("hidden");
+      return;
+    }
+    card.classList.remove("hidden");
+    noteEl.textContent = note;
+    noteEl.classList.toggle("hidden", !note);
+    const pills = [];
+    if (ig) pills.push(`<a class="contact-pill" href="${escapeHtml(ig)}" target="_blank" rel="noopener">📸 Instagram</a>`);
+    if (tgu) pills.push(`<a class="contact-pill" href="${escapeHtml(tgu)}" target="_blank" rel="noopener">✈️ Telegram</a>`);
+    linksEl.innerHTML = pills.join("");
+  }
+
   async function loadPaymentInfo() {
     try {
       state.paymentInfo = await apiFetch("/api/meta/payment-info");
       document.getElementById("card-number-display").textContent = state.paymentInfo.card_number;
       document.getElementById("card-holder-display").textContent = state.paymentInfo.card_holder;
+      renderCustomerSocial();
     } catch {
       // keep default
     }
@@ -1775,8 +1803,32 @@
             card_holder: document.getElementById("adm-card-holder").value.trim() || "Sohiqchiurgut",
           }),
         });
-        state.paymentInfo = { card_number: res.card_number, card_holder: res.card_holder };
+        state.paymentInfo = Object.assign({}, state.paymentInfo, { card_number: res.card_number, card_holder: res.card_holder });
         showToast("Karta ma’lumotlari yangilandi!");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Admin Instagram / Telegram / social note settings save
+    document.getElementById("admin-social-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await apiFetch("/api/admin/settings", {
+          method: "PUT",
+          body: JSON.stringify({
+            instagram_url: document.getElementById("adm-instagram-url").value.trim(),
+            telegram_url: document.getElementById("adm-telegram-url").value.trim(),
+            social_note: document.getElementById("adm-social-note").value.trim(),
+          }),
+        });
+        state.paymentInfo = Object.assign({}, state.paymentInfo, {
+          instagram_url: res.instagram_url,
+          telegram_url: res.telegram_url,
+          social_note: res.social_note,
+        });
+        renderCustomerSocial();
+        showToast("🌐 Instagram va Telegram ma’lumotlari saqlandi!");
       } catch (err) {
         showToast(err.message);
       }
