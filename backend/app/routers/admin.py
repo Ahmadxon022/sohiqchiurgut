@@ -704,6 +704,14 @@ def admin_update_order_status(
             new_status,
             order.total_amount,
         )
+        if new_status == OrderStatus.COMPLETED.value:
+            from bot.notifications import send_order_receipt_pdf_to_user
+
+            background_tasks.add_task(
+                send_order_receipt_pdf_to_user,
+                order.user.telegram_id,
+                order.id,
+            )
 
     return order
 

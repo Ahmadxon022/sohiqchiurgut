@@ -1182,6 +1182,10 @@ async def admin_update_status_cb(callback: CallbackQuery) -> None:
     await callback.answer("Yangilandi!")
     if customer_tg_id:
         await notify_customer_order_status(customer_tg_id, order_id, new_status, total)
+        if new_status == "completed":
+            from bot.notifications import send_order_receipt_pdf_to_user
+
+            await send_order_receipt_pdf_to_user(customer_tg_id, order_id)
 
 
 @router.my_chat_member()
